@@ -30,9 +30,10 @@ class AgentCurlTests(unittest.TestCase):
             worker.start()
             cleanup.callback(worker.join)
             cleanup.callback(server.shutdown)
-            gitea = GiteaQuery("http://127.0.0.1:%d/gitea" % server.server_port, "team/demo")
+            base = "http://127.0.0.1:%d/gitea" % server.server_port
+            gitea = GiteaQuery(base, "Team/Demo")
             path = "issues/7/comments?page=2&limit=50"
-            command = CURL_COMMAND.replace("URL", gitea.prefix + path)
+            command = CURL_COMMAND.replace("URL", base + "/api/v1/repos/team/requests/" + path)
             self.assertTrue(gitea.allowed.fullmatch(command))
             token = Path(home, ".gitea_token")
             for content, expected in ((b"test-only\r\n", True), (b"two\nlines", False), (b"", False)):
@@ -43,7 +44,22 @@ class AgentCurlTests(unittest.TestCase):
                 self.assertNotIn(b"test-only", result.stdout + result.stderr)
                 if expected:
                     self.assertIn(b'{"title":"private issue"}\nHTTP 200', result.stdout)
-            self.assertEqual(calls, [("/gitea/api/v1/repos/team/demo/" + path, "token test-only")])
+            self.assertEqual(calls, [("/gitea/api/v1/repos/team/requests/" + path, "token test-only")])
+
+    def test_cross_repo_permissions(self):
+        base = "https://code.example/gitea"
+        query = GiteaQuery(base, "Team/Demo")
+        command = CURL_COMMAND.replace("URL", "https://other.example/gitea/api/v1/repos/team/demo/issues/5")
+        self.assertIsNone(query.allowed.fullmatch(command))
+        for path, allowed in (("Team/Demo/pulls/12", True), ("team/requests/issues/5", True),
+                              ("other/specs/issues/2/comments?page=3&limit=50", True),
+                              ("team/requests/pulls/5", False), ("team/other/issues/5", True),
+                              ("other/specs-extra/issues/5", True), ("team/requests/../other/issues/5", False),
+                              ("../requests/issues/5", False), ("other/%2e%2e/issues/5", False),
+                              ("other/specs/contents/secret", False)):
+            with self.subTest(path=path):
+                command = CURL_COMMAND.replace("URL", base + "/api/v1/repos/" + path)
+                self.assertEqual(bool(query.allowed.fullmatch(command)), allowed)
 
     def test_approval_uses_full_command_session_turn_and_tool_input(self):
         gitea = GiteaQuery("https://code.example/gitea", "team/demo")

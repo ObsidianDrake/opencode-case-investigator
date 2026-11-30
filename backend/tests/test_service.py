@@ -563,6 +563,8 @@ class ServiceTests(unittest.TestCase):
                 self.assertIn("參考檔：gitea-api", data["system"])
                 command = data["system"].splitlines()[-1].replace("issues/123", "issues/7")
                 self.assertIn("/repos/samples/demo/issues/7", command)
+                self.assertIn("同站 issue", data["system"])
+                command = command.replace("/samples/demo/", "/other/requests/")
                 reply.update(info={"parentID": data["messageID"]}, parts=[dict(tool="bash", callID="call_1",
                             state={"input": {"command": command}})])
                 self.assertTrue(done.wait(6))
