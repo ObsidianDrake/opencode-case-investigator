@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import Markdown from './Markdown';
+import Markdown, { LinkedText } from './Markdown';
 import MessageForm, { draftKeyFor, readDraft } from './MessageForm';
 import QuoteSelection from './QuoteSelection';
 import { flushSync } from 'react-dom';
@@ -51,7 +51,7 @@ function InvestigationAgent({ sites }) {
       setResult(null); setSite(event.target.value);
     }}>{sites.map(name => <option key={name}>{name}</option>)}</select></label> : <p>執行主機：{site}</p>}
     <button type="button" onClick={() => { setResult(null); setRevision(n => n + 1); }}>重新讀取指令</button>
-    {result?.prompt ? <pre>{result.prompt}</pre> : <p role="status">{result?.error || '正在讀取查案指令…'}</p>}
+    {result?.prompt ? <pre><LinkedText text={result.prompt} /></pre> : <p role="status">{result?.error || '正在讀取查案指令…'}</p>}
   </section>;
 }
 
@@ -213,7 +213,7 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
     <div className="conversation">
     <div id="messages" ref={log} role="log" aria-label="案件對話紀錄">{messages.map(m =>
       <div key={m.id} className={'message ' + (m.author === '@agent' ? 'agent' : 'human')}>
-        <strong>{m.author === '@agent' ? '查案助理' : m.author}</strong><ThinkingText text={m.reasoning} />{m.author === '@agent' ? <div className="message-body"><Markdown text={m.body} /></div> : m.body && <p className="message-body">{m.body}</p>}
+        <strong>{m.author === '@agent' ? '查案助理' : m.author}</strong><ThinkingText text={m.reasoning} />{m.author === '@agent' ? <div className="message-body"><Markdown text={m.body} /></div> : m.body && <p className="message-body"><LinkedText text={m.body} /></p>}
         {m.image && <img src={m.image} alt="案件附件" />}
       </div>)}</div>
     {thread.can_reply && !pending && !running && !busy && <QuoteSelection log={log} onAdd={appendQuote} />}

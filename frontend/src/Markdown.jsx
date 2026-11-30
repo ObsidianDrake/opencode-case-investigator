@@ -1,10 +1,34 @@
 import { memo, useMemo } from 'react';
 import MarkdownIt from 'markdown-it';
 
-const parser = new MarkdownIt({ html: false, breaks: true });
+const parser = new MarkdownIt({ html: false, breaks: true, linkify: true });
+const plainText = new MarkdownIt('zero', { linkify: true }).enable('linkify');
+const defaultLinks = plainText.linkify;
+parser.linkify.set({ fuzzyLink: false, fuzzyEmail: false }).add('http:', {
+  validate(text, pos) {
+    const length = defaultLinks.testSchemaAt(text, 'http:', pos);
+    // Chinese prose often follows a URL without an intervening space.
+    const boundary = text.slice(pos, pos + length).search(/[，。；：！？、（）「」『』【】《》]/u);
+    return boundary < 0 ? length : boundary;
+  }
+});
+plainText.linkify = parser.linkify;
+plainText.normalizeLinkText = text => text;
 parser.renderer.rules.image = (tokens, index) => parser.utils.escapeHtml(tokens[index].content);
 const validateLink = parser.validateLink;
-parser.validateLink = url => /^https?:\/\//i.test(url) && validateLink(url);
+for (const format of [parser, plainText]) {
+  format.validateLink = url => /^https?:\/\//i.test(url) && validateLink(url);
+  format.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+    tokens[index].attrSet('target', '_blank');
+    tokens[index].attrSet('rel', 'noopener noreferrer');
+    return renderer.renderToken(tokens, index, options);
+  };
+}
+
+export const LinkedText = memo(function LinkedText({ text }) {
+  const markup = useMemo(() => ({ __html: plainText.renderInline(text) }), [text]);
+  return <span className="linked-text" dangerouslySetInnerHTML={markup} />;
+});
 
 const renderFence = parser.renderer.rules.fence;
 parser.renderer.rules.fence = (tokens, index, ...args) => {

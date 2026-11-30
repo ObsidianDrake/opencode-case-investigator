@@ -310,7 +310,7 @@ body:has(#login:not([hidden])) header {
 .markdown blockquote { padding-left: .8em; border-left: 3px solid var(--line); color: var(--muted); }
 .markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
 .markdown :is(th,td) { border: 1px solid var(--line); padding: .25em .55em; }
-.markdown a { color: var(--brick); text-decoration: underline; }
+.markdown a, .linked-text a { color: var(--brick); text-decoration: underline; }
 
 #case-controls:not([hidden]) { display: contents; }
 .thread-heading { position: relative; grid-area: heading; }
