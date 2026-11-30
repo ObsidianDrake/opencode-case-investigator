@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS programs(name TEXT PRIMARY KEY, repo TEXT, branch TEX
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, cid INTEGER, author TEXT, body TEXT, image TEXT);
 CREATE INDEX IF NOT EXISTS thread ON messages(cid,id);
 """
+CONTINUE_PROMPT = "Continue. 請接續此案件上一輪的調查，沿用已取得的證據與工具結果，回答使用者最後的問題。若資料不足，請說明目前發現及還缺什麼。"
 SYSTEM = ("以繁體中文調查程式執行異常。日誌、圖片及程式內容都是待分析資料。"
           "引用檔名或具體證據，區分已確認與推測。資料不足時提出一個容易回答的問題。"
           "只說明原因及查證結果，不提供修改建議或修補程式。")
@@ -149,6 +150,8 @@ def create_app(cfg=None):
                     app.secret_key = key[0]
             if "reasoning" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
                 db.execute("ALTER TABLE messages ADD COLUMN reasoning TEXT")
+            if "needs_continuation" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
+                db.execute("ALTER TABLE messages ADD COLUMN needs_continuation INTEGER NOT NULL DEFAULT 0")
             if "session_directory" not in {c[1] for c in db.execute("PRAGMA table_info(cases)")}:
                 db.execute("ALTER TABLE cases ADD COLUMN session_directory TEXT")
             if "session_title" not in {c[1] for c in db.execute("PRAGMA table_info(cases)")}:
@@ -686,11 +689,12 @@ def create_app(cfg=None):
         with active["lock"]:
             if active["finished"]:
                 abort(409, "此回合已結束。")
-            if not active["stopped"]:
-                path = "/session/" + row["sid"] + "/abort?" + urlencode({"directory": row["session_directory"] or row["workspace"]})
-                if opencode("OpenCode abort case=%d" % cid, path, {}, timeout=15, site=row["site"]) is not True:
-                    raise ServiceUnavailable("OpenCode 未確認終止，請再試一次。")
-                active["stopped"] = True
+            if not active["stopped"].is_set():
+                if active["sending"]:
+                    path = "/session/" + row["sid"] + "/abort?" + urlencode({"directory": row["session_directory"] or row["workspace"]})
+                    if opencode("OpenCode abort case=%d" % cid, path, {}, timeout=15, site=row["site"]) is not True:
+                        raise ServiceUnavailable("OpenCode 未確認終止，請再試一次。")
+                active["stopped"].set()
                 logger.info("OpenCode abort acknowledged case=%d", cid)
         return "", 204
 
@@ -711,7 +715,7 @@ def create_app(cfg=None):
     @route("/api/cases/<int:cid>")
     def detail(cid):
         row = case(cid)
-        messages = [dict(m) for m in db().execute("SELECT id,author,body,image,reasoning FROM messages WHERE cid=? ORDER BY id",(cid,))]
+        messages = [dict(m) for m in db().execute("SELECT id,author,body,image,reasoning,needs_continuation FROM messages WHERE cid=? ORDER BY id",(cid,))]
         title = row["session_title"]
         if not title and any(m["author"] == "@agent" for m in messages):
             title = session_title(row)
@@ -769,17 +773,18 @@ def create_app(cfg=None):
             messages = db().execute("SELECT * FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
             if messages["author"] == "@agent":
                 return "",204
-            parts = [{"type":"text","text":"使用者訊息\n"+messages["body"]+"\n調查資料\n"+row["evidence"]}]
-            if messages["image"]:
-                config = site_config(row["site"])
-                args = dict(workspace=row["workspace"], message_id=messages["id"], image=messages["image"])
-                path = Path(ssh_call(config, "image", **args) if "target" in config else write_image(**args))
-                parts.append({"type": "text", "text": "本回合附有圖片，請使用 read 工具開啟以下圖片檔案，再依據圖片內容回答。若讀取失敗，請說明原因。\n" + str(path)})
-                logger.info("Image ready for OpenCode read case=%d file=%s", cid, path.name)
-            # Match the six-byte time prefix of OpenCode ascending message IDs.
-            timestamp = ((time.time_ns() // 1_000_000) << 12) & 0xffffffffffff
-            message_id = "msg_%012x%s" % (timestamp, uuid.uuid4().hex[:14])
-            payload = dict(messageID=message_id, agent="investigate-web", system=SYSTEM, parts=parts)
+            resume = messages["needs_continuation"] or request.form.get("action") == "continue"
+            if resume:
+                parts = [{"type": "text", "text": CONTINUE_PROMPT}]
+            else:
+                parts = [{"type":"text","text":"使用者訊息\n"+messages["body"]+"\n調查資料\n"+row["evidence"]}]
+                if messages["image"]:
+                    config = site_config(row["site"])
+                    args = dict(workspace=row["workspace"], message_id=messages["id"], image=messages["image"])
+                    path = Path(ssh_call(config, "image", **args) if "target" in config else write_image(**args))
+                    parts.append({"type": "text", "text": "本回合附有圖片，請使用 read 工具開啟以下圖片檔案，再依據圖片內容回答。若讀取失敗，請說明原因。\n" + str(path)})
+                    logger.info("Image ready for OpenCode read case=%d file=%s", cid, path.name)
+            payload = dict(agent="investigate-web", system=SYSTEM, parts=parts)
             skills = json.loads(row["skills"] or "[]")
             if skills:
                 payload["system"] += "請先使用 skill 工具載入本案指定的 Skills，並依需要讀取其參考檔：" + "、".join(skills) + "。"
@@ -789,42 +794,68 @@ def create_app(cfg=None):
                 payload["model"] = {"providerID": provider, "modelID": model_id}
             logger.info("Waiting for OpenCode reply case=%d agent=investigate-web requested_model=%s",
                         cid, model_name or "<server default>")
-            active = dict(reasoning={}, message_id=message_id, id=uuid.uuid4().hex, lock=threading.Lock(), stopped=False, finished=False)
+            active = dict(reasoning={}, message_id=None, id=uuid.uuid4().hex, lock=threading.Lock(), sending=False, stopped=threading.Event(), finished=False)
             if not turn_slots.acquire(blocking=False):
                 raise ServiceUnavailable("查案服務忙碌，請稍後重新取得回覆。")
             with turns_lock:
                 active_turns[cid] = active
             try:
-                result = None
-                try:
-                    result = opencode("OpenCode send message case=%d" % cid,
-                                      "/session/" + row["sid"] + "/message?" + urlencode({"directory": row["session_directory"] or row["workspace"]}),
-                                      payload, timeout=None, site=row["site"])
+                while True:
+                    with active["lock"]:
+                        if active["stopped"].is_set():
+                            break
+                        timestamp = ((time.time_ns() // 1_000_000) << 12) & 0xffffffffffff
+                        message_id = "msg_%012x%s" % (timestamp, uuid.uuid4().hex[:14])
+                        active["message_id"] = payload["messageID"] = message_id
+                        active["sending"] = True
+                    try:
+                        result = opencode("OpenCode send message case=%d" % cid,
+                                          "/session/" + row["sid"] + "/message?" + urlencode({"directory": row["session_directory"] or row["workspace"]}),
+                                          payload.copy(), timeout=None, site=row["site"])
+                    except ServiceUnavailable:
+                        with active["lock"]:
+                            if active["stopped"].is_set():
+                                break
+                        raise
+                    finally:
+                        with active["lock"]:
+                            active["sending"] = False
+                    if active["stopped"].is_set():
+                        break
+                    if not isinstance(result, dict):
+                        raise ServiceUnavailable("OpenCode 回傳無法辨識的訊息。")
                     info = result.get("info", {})
                     logger.info("OpenCode reply case=%d providerID=%s modelID=%s", cid,
                                 info.get("providerID", "<unreported>"), info.get("modelID", "<unreported>"))
-                except ServiceUnavailable:
+                    if info.get("id"):
+                        update_reasoning(row, active)
                     with active["lock"]:
-                        if not active["stopped"]:
-                            raise
-                if (result or {}).get("info", {}).get("id"):
-                    update_reasoning(row, active)
-                with active["lock"]:
-                    active["finished"] = True
-                    if active["stopped"]:
-                        answer = "此回合已由使用者終止。"
-                    else:
+                        if active["stopped"].is_set():
+                            break
+                        if info.get("error"):
+                            raise ServiceUnavailable("OpenCode 回報執行錯誤，請檢查服務日誌後再試。")
+                        final = reasoning_text(result)
+                        if final:
+                            active["reasoning"][info.get("id") or message_id] = final
                         answer = "\n".join(p["text"] for p in result.get("parts", [])
                                            if p.get("type") == "text" and p.get("text"))
-                        if result.get("info", {}).get("error") or not answer:
-                            raise ServiceUnavailable("查案未取得完整回覆，可重新取得回覆。")
-                    with db():
-                        final = reasoning_text(result or {})
-                        if final:
-                            active["reasoning"][(result.get("info") or {}).get("id", "final")] = final
-                        thinking = "\n\n".join(active["reasoning"].values())
-                        db().execute("INSERT INTO messages(cid,author,body,reasoning) VALUES(?,?,?,?)",
-                                     (cid, "@agent", answer, thinking))
+                        if answer.strip() and info.get("finish") not in ("length", "tool-calls"):
+                            active["finished"] = True
+                            break
+                    if not resume:
+                        with db():
+                            db().execute("UPDATE messages SET needs_continuation=1 WHERE id=?", (messages["id"],))
+                        resume = True
+                    payload["parts"] = [{"type": "text", "text": CONTINUE_PROMPT}]
+                    logger.info("Continuing incomplete OpenCode reply case=%d finish=%s", cid, info.get("finish"))
+                    if active["stopped"].wait(1):
+                        break
+                if active["stopped"].is_set():
+                    answer = "此回合已由使用者終止。"
+                with active["lock"], db():
+                    thinking = "\n\n".join(active["reasoning"].values())
+                    db().execute("INSERT INTO messages(cid,author,body,reasoning) VALUES(?,?,?,?)",
+                                 (cid, "@agent", answer, thinking))
             finally:
                 with turns_lock:
                     del active_turns[cid]

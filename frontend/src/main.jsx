@@ -173,7 +173,8 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
   }
   const messages = outgoing && thread.messages.at(-1)?.id === outgoing.after
     ? [...thread.messages, outgoing] : thread.messages;
-  const pending = thread.messages.at(-1)?.author !== '@agent';
+  const lastMessage = thread.messages.at(-1);
+  const pending = lastMessage?.author !== '@agent';
   return <section id="thread">
     <div className="thread-heading">
       <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
@@ -202,7 +203,7 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
         onClick={() => running ? setRunningReplyOpen(!replyOpen) : setIdleReplyOpen(!replyOpen)} />
       <div id="reply-content" hidden={!replyOpen}>
       {pending
-      ? <button id="retry" disabled={busy || running} onClick={retry}>重新取得回覆</button>
+      ? !running && <button id="retry" disabled={busy} onClick={retry}>重新取得回覆</button>
       : <MessageForm draftKey={draftKey} draftRef={replyDraft} busy={busy || running} onSend={reply} onError={onError} />}
       </div>
     </aside>}
