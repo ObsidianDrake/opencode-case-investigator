@@ -79,7 +79,7 @@ make run
 
 啟用案件的 Gitea 查詢時，在「管理程式索引」為程式指定 repository 並勾選 `gitea-api`，再開新案。網站會記住建案當下的 repository；之後修改索引，既有案件仍使用原授權。升級前的案件缺少此紀錄，需開新案才能查詢。
 
-當助手需要核對 PR、issue、討論留言或 PR 的 commit 清單，網站會在案件站點以 `/usr/bin/curl` 對設定的 `gitea.url` 執行 GET，並將結果送回同一個 OpenCode session。本機使用**網站服務帳號**的 `~/.gitea_token`，遠端使用 **SSH 登入帳號**的同名檔案（單行 token，須能讀取該 repo）。案件的 Bash 權限仍為 deny。
+網頁案件勾選 `gitea-api` 會啟用網站代查；助手使用 `GITEA_GET` 提出查詢，無須載入 CLI Skill 或讀取 token。可在網站日誌搜尋 `Gitea lookup case=` 確認後端是否收到查詢及結果。當助手需要核對 PR、issue、討論留言或 PR 的 commit 清單，網站會在案件站點以 `/usr/bin/curl` 對設定的 `gitea.url` 執行 GET，並將結果送回同一個 OpenCode session。本機使用**網站服務帳號**的 `~/.gitea_token`，遠端使用 **SSH 登入帳號**的同名檔案（單行 token，須能讀取該 repo）。案件的 Bash 權限仍為 deny。
 
 ## 跨主機查案
 

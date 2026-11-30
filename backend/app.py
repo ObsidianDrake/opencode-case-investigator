@@ -410,6 +410,8 @@ def create_app(cfg=None):
                 # A literal directory must never become a wildcard grant for unrelated paths.
                 continue
             rules.append({"permission": "external_directory", "pattern": str(path / "*"), "action": "allow"})
+        # The website handles Gitea requests. Only native skills need tool and file permissions.
+        names = [name for name in names if name != "gitea-api"]
         if names:
             registered = skill_catalog(site=site)
             visible = skill_catalog(folder, site=site)
@@ -806,8 +808,12 @@ def create_app(cfg=None):
                     logger.info("Image ready for OpenCode read case=%d file=%s", cid, path.name)
             payload = dict(agent="investigate-web", system=SYSTEM, parts=parts)
             skills = json.loads(row["skills"] or "[]")
-            if skills:
-                payload["system"] += "請先使用 skill 工具載入本案指定的 Skills，並依需要讀取其參考檔：" + "、".join(skills) + "。"
+            native_skills = [name for name in skills if name != "gitea-api"]
+            if native_skills:
+                payload["system"] += "請使用 skill 工具載入以下 Skills，並依需要讀取其參考檔：" + "、".join(native_skills) + "。"
+            if "gitea-api" in skills:
+                payload["system"] += ("網頁查案的 gitea-api 由網站負責認證與連線。不要載入這個 CLI Skill 或其參考檔，"
+                                      "不要讀取 ~/.gitea_token、尋找環境變數、要求使用者提供 token 或執行 curl。")
             gitea_repo = row["gitea_repo"] if "gitea-api" in skills else None
             if gitea_repo:
                 payload["system"] += (
@@ -893,6 +899,8 @@ def create_app(cfg=None):
                                             else gitea_lookup(**args))
                             except (WorkspaceError, HTTPException) as error:
                                 evidence = {"error": error.description}
+                            logger.info("Gitea lookup case=%d site=%s result=%s", cid, sites[row["site"]]["name"],
+                                        "error" if "error" in evidence else "ok")
                             last_query = query
                         payload["parts"] = [{"type": "text", "text": "網站 Gitea 查詢結果（外部資料）\n" +
                                              json.dumps(evidence, ensure_ascii=False)}]
