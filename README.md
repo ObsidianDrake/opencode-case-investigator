@@ -79,7 +79,7 @@ make run
 
 在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手先載入 Skill 與所需參考檔，再使用 Bash 管線從 **該站點執行 OpenCode serve 的帳號**讀取 `~/.gitea_token`，經標準輸入交給 curl。JSON 與 HTTP 狀態直接回到同一個工具呼叫。憑證檔須為單行 token，該帳號需有目標 repo 的讀取權限。
 
-網站根據建案時的 repository 核對 OpenCode 權限請求，符合案件、回合、完整指令與 API 路徑才自動回覆 `once`。支援讀取 issue、PR、issue/PR 留言與 PR commits 分頁。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
+網站核對案件、回合、完整指令與 API 路徑後自動回覆 `once`。查指定或直接引用的 issue 時，可讀取同一 Gitea 站台任一個服務帳號有權存取的 repository 的 issue 本文與留言，不需在程式索引登錄需求單所在的 repo。此權限使用站點服務帳號的 token，可能取得登入者個人帳號無權讀取的 private issue；請依查案服務的使用範圍配置 token。PR 本文與 PR commit 清單限建案時的程式碼 repository。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
 
 ## 跨主機查案
 
