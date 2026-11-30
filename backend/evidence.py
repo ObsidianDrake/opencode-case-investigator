@@ -8,11 +8,9 @@ import shlex
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
 
 class WorkspaceError(Exception):
     def __init__(self, code, description, log_reason=None):
@@ -278,91 +276,7 @@ def prepare(folder, state, base, mapping, filename, token):
         yield dict(workspace=str(workspace), revision=revision, source=source)
 
 
-def gitea_get_json(url):
-    try:
-        with (Path.home() / ".gitea_token").open("rb") as stream:
-            token = stream.read(4097)
-    except OSError:
-        raise WorkspaceError(403, "案件站點的服務帳號無法讀取 ~/.gitea_token。") from None
-    if len(token) > 4096 or not re.fullmatch(rb"[A-Za-z0-9._~+/=-]+(?:\r?\n)?", token):
-        raise WorkspaceError(403, "~/.gitea_token 必須是一行純 token。")
-    token = token.rstrip(b"\r\n")
-    limit = 2 * 1024 * 1024
-    command = ["/usr/bin/curl", "-q", "--silent", "--globoff", "--proto", "=http,https",
-               "--connect-timeout", "10", "--max-time", "30", "--header", "@-",
-               "--header", "Accept: application/json", "--write-out", "\n%{http_code}", "--url", url]
-    env = os.environ.copy()
-    if getattr(sys, "frozen", False):
-        if "LD_LIBRARY_PATH_ORIG" in env:
-            env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
-        else:
-            env.pop("LD_LIBRARY_PATH", None)
-    try:
-        with subprocess.Popen(command, cwd="/", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, env=env) as process:
-            process.stdin.write(b"Authorization: token " + token + b"\n")
-            process.stdin.close()
-            raw = process.stdout.read(limit + 1)
-            if len(raw) > limit:
-                process.kill()
-                raise WorkspaceError(502, "Gitea 回應過大，未取得完整資料。")
-            if process.wait():
-                raise WorkspaceError(502, "無法連線至設定的 Gitea 站台。")
-    except OSError:
-        raise WorkspaceError(502, "無法使用站點的 curl 查詢 Gitea。") from None
-    body, _, status = raw.rpartition(b"\n")
-    if status != b"200":
-        code = status.decode() if re.fullmatch(rb"[0-9]{3}", status) else "unknown"
-        raise WorkspaceError(502, "Gitea GET 回傳 HTTP " + code + "。")
-    if token in body:
-        raise WorkspaceError(502, "Gitea 回應含有憑證，已停止傳回內容。")
-    try:
-        return json.loads(body)
-    except (ValueError, RecursionError):
-        raise WorkspaceError(502, "Gitea 回傳的 JSON 格式不符。") from None
-
-
-def gitea_lookup(base, repo, query):
-    """Run a case-scoped GET on the selected site. No URL or command comes from the agent."""
-    request = re.fullmatch(r"GITEA_GET (pr|issue|comments|commits) ([1-9][0-9]{0,9})(?: ([1-9][0-9]{0,5}))?", query)
-    if not request or not REPOSITORY.fullmatch(repo):
-        raise WorkspaceError(400, "Gitea 查詢格式不符。")
-    kind, index, page = request.groups()
-    collection = kind in ("comments", "commits")
-    if page and not collection:
-        raise WorkspaceError(400, "只有留言與 commit 清單可指定頁碼。")
-    origin = urlsplit(base)
-    if (origin.scheme not in ("https", "http") or not origin.hostname or origin.username is not None
-            or origin.query or origin.fragment or "\\" in base or any(c.isspace() for c in base)):
-        raise WorkspaceError(400, "請確認服務設定的 gitea.url。")
-    resource = "pulls" if kind in ("pr", "commits") else "issues"
-    project = base.rstrip("/") + "/" + repo
-    url = base.rstrip("/") + "/api/v1/repos/" + repo + "/" + resource + "/" + index
-    if collection:
-        url += "/" + kind + "?limit=10&page=" + (page or "1")
-    data = gitea_get_json(url)
-    items = data if collection else [data]
-    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        raise WorkspaceError(502, "Gitea 回傳的 JSON 格式不符。")
-    fields = ("id", "number", "title", "body", "state", "merged", "merge_commit_sha", "sha", "created_at", "updated_at")
-    records = [{k: item[k] for k in fields if isinstance(item.get(k), (str, int, bool))} for item in items]
-    # Bound model context while identifying any incomplete text in the returned evidence.
-    for item, record in zip(items, records):
-        user = item.get("user")
-        if isinstance(user, dict) and isinstance(user.get("login"), str):
-            record["author"] = user["login"]
-        if isinstance(record.get("body"), str) and len(record["body"]) > 12000:
-            record["body"] = record["body"][:12000]
-            record["body_truncated"] = True
-    result = dict(source=project + "/" + resource + "/" + index, records=records)
-    if collection and records:
-        result["next_page"] = int(page or 1) + 1
-    return result
-
-
 def workspace_operation(operation, args):
-    if operation == "gitea_lookup":
-        return gitea_lookup(**args)
     if operation == "inspect":
         folder, logs = run_evidence(args["folder"])
         if args["program_path"]:
