@@ -335,6 +335,26 @@ def create_app(cfg=None):
             logger.info("Investigation model updated user_id=%s model=%s", g.user["id"], name.strip())
         return jsonify(model=current_model())
 
+    @route("/api/admin/investigation-agent")
+    def investigation_agent():
+        if not g.user["admin"]:
+            abort(403)
+        name = request.args.get("site", sites[local_key]["name"])
+        if name not in site_keys:
+            abort(400, "請選擇已設定的執行主機。")
+        agents = opencode("OpenCode read investigation agent", "/agent", timeout=10, site=site_keys[name])
+        if not isinstance(agents, list):
+            abort(502, "OpenCode 回傳的 agent 清單格式不符。")
+        for agent in agents:
+            if isinstance(agent, dict) and agent.get("name") == "investigate-web":
+                prompt = agent.get("prompt")
+                if not isinstance(prompt, str) or not prompt.strip():
+                    abort(502, "已找到 investigate-web，但 OpenCode 未提供指令內容。")
+                response = jsonify(prompt=prompt)
+                response.cache_control.no_store = True
+                return response
+        abort(404, "此主機的 OpenCode 尚未列出 investigate-web。")
+
     @route("/api/admin/models")
     def available_models():
         if not g.user["admin"]:
