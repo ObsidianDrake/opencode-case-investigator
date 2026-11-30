@@ -527,6 +527,57 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.api("POST", "cases/%s/turn" % created.json["id"]).status_code, 204)
         self.assertIn("sample", remote.call_args_list[-2].args[2]["system"])
 
+    @patch("evidence.source_context", return_value=("revision", "source"))
+    @patch("app.remote")
+    def test_gitea_turn_scopes_queries_to_case_snapshot(self, remote, source):
+        self.mapping()
+        catalog = [dict(name="gitea-api", location="/srv/skills/gitea-api/SKILL.md")]
+        remote.return_value = catalog
+        mapping = dict(name="demo", repo="samples/demo", branch="main", skills=["gitea-api"])
+        self.assertEqual(self.api("PUT", "programs/demo", json=mapping).status_code, 204)
+        remote.side_effect = [catalog, catalog, {"id": "ses_demo"}]
+        created = self.api("POST", "cases", data=dict(text="查證規格", program="demo", folder=str(self.run)))
+        self.assertEqual(created.status_code, 201)
+        permissions = remote.call_args.args[2]["permission"]
+        self.assertTrue(any(r["permission"] == "*" and r["action"] == "deny" for r in permissions))
+        self.assertFalse(any(r["permission"] == "bash" for r in permissions))
+        remote.side_effect = None
+        self.assertEqual(self.api("PUT", "programs/demo", json=dict(mapping, repo="samples/other")).status_code, 204)
+        self.user()
+        path = "cases/%d" % created.json["id"]
+        def reply(text):
+            return {"parts": [{"type": "text", "text": text}]}
+        remote.side_effect = [reply("GITEA_GET pr 42"), reply("GITEA_GET issue 19"),
+                              reply("GITEA_GET comments 19 1"), reply("查證結果"), {"title": "done"}]
+        with patch("app.gitea_lookup", return_value={"records": [{"body": "source evidence"}]}) as lookup:
+            self.assertEqual(self.api("POST", path + "/turn").status_code, 204)
+            self.assertEqual([call.kwargs for call in lookup.call_args_list],
+                             [dict(base="gitea", repo="samples/demo", query=q) for q in
+                              ("GITEA_GET pr 42", "GITEA_GET issue 19", "GITEA_GET comments 19 1")])
+            self.assertIn("source evidence", remote.call_args_list[-2].args[2]["parts"][0]["text"])
+            self.assertEqual([m["body"] for m in self.api("GET", path).json["messages"]], ["查證規格", "查證結果"])
+            for repo, skills in (("samples/demo", "[]"), (None, '["gitea-api"]')):
+                with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+                    db.execute("UPDATE cases SET gitea_repo=?,skills=?", (repo, skills))
+                remote.side_effect = [reply("GITEA_GET issue 19")]
+                self.assertEqual(self.api("POST", path + "/turn", data={"text": "再查"}).status_code, 204)
+                self.assertNotIn("GITEA_GET", remote.call_args.args[2]["system"])
+            self.assertEqual(lookup.call_count, 3)
+
+        # A remote case uses that site's SSH account for the credentialed GET.
+        site = dict(name="Remote", target="worker", url="http://worker.invalid")
+        self.client = create_app(dict(self.env, SSH_SITES={"worker": site})).test_client()
+        self.user()
+        with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+            db.execute("UPDATE cases SET gitea_repo='samples/demo',skills=?,site='worker'", ('["gitea-api"]',))
+        remote.side_effect = [reply("GITEA_GET pr 42"), reply("遠端查詢完成")]
+        with patch("app.ssh_call", return_value={"records": []}) as ssh:
+            self.assertEqual(self.api("POST", path + "/turn", data={"text": "查遠端"}).status_code, 204)
+            self.assertEqual(ssh.call_args.args[0]["target"], "worker")
+            self.assertEqual(ssh.call_args.args[1], "gitea_lookup")
+            self.assertEqual(ssh.call_args.kwargs["repo"], "samples/demo")
+
+
     @patch("app.remote")
     def test_image_only_intake(self, remote):
         self.user(admin=True)
