@@ -69,6 +69,9 @@ function ProgramDialog({ editing, busy, save, status, close, loadSkills, searchR
           <label key={name}><input type="checkbox" checked={selected.includes(name)}
             onChange={event => setSelected(event.target.checked ? [...selected, name] : selected.filter(item => item !== name))} />{name}</label>
         )}</div>
+        {selected.includes('gitea-api') && <small>{repo
+          ? `新案件將授權助手自動用 curl 唯讀查詢 ${repo} 的 PR、issue 與討論。`
+          : '選擇 Gitea repository 後，新案件即可授權助手自動執行唯讀查詢。'}</small>}
       </fieldset>
       {saveFailed && status && <p role="alert">{status}</p>}
       <div className="program-actions"><button type="button" disabled={busy} onClick={close}>取消</button>

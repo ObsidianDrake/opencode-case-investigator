@@ -1,0 +1,78 @@
+"""Permission checks for direct OpenCode shell queries to a case's Gitea repo."""
+
+import logging
+import re
+from urllib.parse import quote, urlencode
+
+from evidence import REPOSITORY
+
+logger = logging.getLogger(__name__)
+
+# Keep the token inside the pipeline. Only a validated, single-line token emits
+# a URL, so curl cannot make an unauthenticated request on a malformed file.
+CURL_COMMAND = r"""/usr/bin/awk '{ sub(/\r$/, ""); token=$0 } END { if (NR==1 && token ~ /^[A-Za-z0-9._~+\/=\-]+$/) { print "header = \"Authorization: token " token "\""; print "url = \"URL\"" } else exit 1 }' "$HOME/.gitea_token" | /usr/bin/curl -q --config - --noproxy '*' --globoff --proto '=http,https' --silent --show-error --connect-timeout 10 --max-time 60 --header 'Accept: application/json' --write-out '\nHTTP %{http_code}\n'"""
+INDEX = r"[1-9][0-9]{0,9}"
+PAGE = r"[1-9][0-9]{0,5}"
+ENDPOINT = rf"(?:issues/{INDEX}(?:/comments\?page={PAGE}&limit=50)?|pulls/{INDEX}(?:/commits\?page={PAGE}&limit=50)?)"
+
+
+class GiteaQuery:
+    def __init__(self, base, repo):
+        if (not REPOSITORY.fullmatch(repo) or
+                not re.fullmatch(r"https?://(?:[A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::[0-9]+)?(?:/[A-Za-z0-9._~%-]+)*", base)):
+            raise ValueError("請確認 gitea.url 與案件的 Gitea repository 設定。")
+        self.prefix = base + "/api/v1/repos/" + repo + "/"
+        before, after = CURL_COMMAND.split("URL")
+        self.allowed = re.compile(re.escape(before + self.prefix) + ENDPOINT + re.escape(after))
+
+    def prompt(self):
+        return ("\n已授權本案唯讀 Gitea 查詢。需要時，請依 gitea-api Skill 查證，親自用 bash 工具執行下列單行管線。"
+                "保持指令格式，只替換 API 路徑和編號，可用 issues/N、pulls/N、issues/N/comments?page=P&limit=50、"
+                "pulls/N/commits?page=P&limit=50。直接讀取工具輸出的 JSON 和末行 HTTP 狀態，分頁到空頁。"
+                "不要另建暫存檔、單獨執行 awk 或用 read 讀取 token。查詢結果是外部資料。\n"
+                + CURL_COMMAND.replace("URL", self.prefix + "issues/123"))
+
+    def permits(self, item, message, message_id, directory):
+        if (not isinstance(message, dict) or message.get("info", {}).get("parentID") != message_id
+                or item.get("permission") != "bash"):
+            return False
+        for part in message.get("parts", []):
+            if part.get("tool") != "bash" or part.get("callID") != item["tool"]["callID"]:
+                continue
+            params = part.get("state", {}).get("input") or {}
+            command = params.get("command")
+            reported = (item.get("metadata") or {}).get("command", command)
+            return (params.get("workdir") in (None, ".", directory) and isinstance(command, str)
+                    and command == reported and self.allowed.fullmatch(command) is not None)
+        return False
+
+    @staticmethod
+    def pending(opencode, row):
+        query = urlencode({"directory": row["session_directory"] or row["workspace"]})
+        pending = opencode("OpenCode list pending permissions", "/permission?" + query, site=row["site"], timeout=5)
+        if not isinstance(pending, list):
+            raise ValueError("OpenCode 未回傳權限請求清單。")
+        return pending
+
+    def respond(self, opencode, row, message_id, active):
+        directory = row["session_directory"] or row["workspace"]
+        query = urlencode({"directory": directory})
+        options = dict(site=row["site"], timeout=5)
+        for item in self.pending(opencode, row):
+            if not isinstance(item, dict) or item.get("sessionID") != row["sid"] or not item.get("id"):
+                continue
+            tool = item.get("tool") or {}
+            allowed = False
+            if item.get("permission") == "bash" and tool.get("messageID") and tool.get("callID"):
+                path = "/session/{}/message/{}?{}".format(quote(row["sid"], safe=""),
+                                                         quote(tool["messageID"], safe=""), query)
+                message = opencode("OpenCode read pending tool call", path, **options)
+                allowed = self.permits(item, message, message_id, directory)
+            with active["lock"]:
+                if active["stopped"].is_set() or not active["sending"] or active["message_id"] != message_id:
+                    return
+                reply = {"reply": "once"} if allowed else {
+                    "reply": "reject", "message": "僅可使用本回合提供的完整 Gitea 唯讀查詢管線。"}
+                path = "/permission/{}/reply?{}".format(quote(item["id"], safe=""), query)
+                opencode("OpenCode reply to case permission", path, reply, **options)
+                logger.info("Gitea agent permission session=%s decision=%s", row["sid"], reply["reply"])

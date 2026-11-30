@@ -74,12 +74,12 @@ make run
    新建立的 `.opencode-tmp`、案件目錄與其子目錄使用 run root 的群組，權限為 `770`。一般檔案及附件為 `660`，原本可執行的程式為 `770`。同群組成員可修改檔案、清空案件目錄。刪除 run root 本身還需要其上一層目錄的刪除權限。各站點的服務帳號各自須能將產物設成對應 run root 的群組。
    舊版已建立的 clone 保留原權限。若要清理含舊案件的 run root，請由產生檔案的服務帳號在對應主機上將舊案件子目錄改成 run root 的群組並給予群組讀、寫、進入權限。
 3. 案件擷取執行位置第一層最多六個 log、err、out 檔，各取末尾 6000 bytes。程式入口最多擷取前 32000 bytes。OpenCode 可以從 run root 檢閱執行資料，也可以依案件提供的原始碼路徑讀取完整 checkout。
-4. 每案有獨立 OpenCode session。首次查案、使用者追問和管理員接手時，後端都指定 `investigate-web` agent。部署時須讓 OpenCode 從使用者提供的 run root 也能載入這個 agent。管理員可在程式索引選填 OpenCode Skills。新案件會將索引中的程式路徑傳給 agent，並允許 `read`、`glob`、`grep` 存取程式所在目錄及子目錄。管理員儲存索引時，也會記錄 symlink 解析後的程式目錄。若舊索引的 symlink 指向另一個目錄，或部署目標更換目錄，請重新儲存索引並開新案。另依所選 Skill 授權其名稱與附檔目錄。Skill 名稱沿用開案時的設定，Bash 指令會直接被拒絕。部署時使用專用且受限的 OpenCode 作業系統帳號，限制可讀取的部署資料範圍。升級前建立的 session 仍使用原快照目錄；要調查 run root 請重新開案。模型和 provider 憑證由 OpenCode 自己管理。每個有圖片的回合會先把原圖寫入該案子目錄下的 `attachments/message-<訊息編號>.png` 或 `.jpg`，再傳送文字路徑請 agent 用 `read` 開啟。聊天室預覽沿用 SQLite 中的附件。圖片辨識仍取決於工具與模型的影像能力。
+4. 每案有獨立 OpenCode session。首次查案、使用者追問和管理員接手時，後端都指定 `investigate-web` agent。部署時須讓 OpenCode 從使用者提供的 run root 也能載入這個 agent。管理員可在程式索引選填 OpenCode Skills。新案件會將索引中的程式路徑傳給 agent，並允許 `read`、`glob`、`grep` 存取程式所在目錄及子目錄。管理員儲存索引時，也會記錄 symlink 解析後的程式目錄。若舊索引的 symlink 指向另一個目錄，或部署目標更換目錄，請重新儲存索引並開新案。另依所選 Skill 授權其名稱與附檔目錄。Skill 名稱沿用開案時的設定，Bash 預設拒絕，勾選 Gitea 查詢時的授權範圍如下。部署時使用專用且受限的 OpenCode 作業系統帳號，限制可讀取的部署資料範圍。升級前建立的 session 仍使用原快照目錄；要調查 run root 請重新開案。模型和 provider 憑證由 OpenCode 自己管理。每個有圖片的回合會先把原圖寫入該案子目錄下的 `attachments/message-<訊息編號>.png` 或 `.jpg`，再傳送文字路徑請 agent 用 `read` 開啟。聊天室預覽沿用 SQLite 中的附件。圖片辨識仍取決於工具與模型的影像能力。
 5. 瀏覽器先儲存使用者訊息，再等待該回合回覆。服務使用本機檔案鎖避免同案並行送出。等待 OpenCode 調查回覆沒有應用程式時限。案件擁有者或管理員可以點「終止查案」中止該次回合，再於同案繼續提問。代理層的連線逾時需另行設定。案件及附件保存在部署環境。此版以單機部署為目標。
 
-啟用案件的 Gitea 查詢時，在「管理程式索引」為程式指定 repository 並勾選 `gitea-api`，再開新案。網站會記住建案當下的 repository；之後修改索引，既有案件仍使用原授權。升級前的案件缺少此紀錄，需開新案才能查詢。
+在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手先載入 Skill 與所需參考檔，再使用 Bash 管線從 **該站點執行 OpenCode serve 的帳號**讀取 `~/.gitea_token`，經標準輸入交給 curl。JSON 與 HTTP 狀態直接回到同一個工具呼叫。憑證檔須為單行 token，該帳號需有目標 repo 的讀取權限。
 
-網頁案件勾選 `gitea-api` 會啟用網站代查；助手使用 `GITEA_GET` 提出查詢，無須載入 CLI Skill 或讀取 token。可在網站日誌搜尋 `Gitea lookup case=` 確認後端是否收到查詢及結果。當助手需要核對 PR、issue、討論留言或 PR 的 commit 清單，網站會在案件站點以 `/usr/bin/curl` 對設定的 `gitea.url` 執行 GET，並將結果送回同一個 OpenCode session。本機使用**網站服務帳號**的 `~/.gitea_token`，遠端使用 **SSH 登入帳號**的同名檔案（單行 token，須能讀取該 repo）。案件的 Bash 權限仍為 deny。
+網站根據建案時的 repository 核對 OpenCode 權限請求，符合案件、回合、完整指令與 API 路徑才自動回覆 `once`。支援讀取 issue、PR、issue/PR 留言與 PR commits 分頁。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
 
 ## 跨主機查案
 
