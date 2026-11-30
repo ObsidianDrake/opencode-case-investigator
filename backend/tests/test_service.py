@@ -531,9 +531,9 @@ class ServiceTests(unittest.TestCase):
     @patch("app.remote")
     def test_gitea_turn_scopes_queries_to_case_snapshot(self, remote, source):
         self.mapping()
-        catalog = [dict(name="gitea-api", location="/srv/skills/gitea-api/SKILL.md")]
+        catalog = [dict(name=name, location=f"/srv/skills/{name}/SKILL.md") for name in ("gitea-api", "sample")]
         remote.return_value = catalog
-        mapping = dict(name="demo", repo="samples/demo", branch="main", skills=["gitea-api"])
+        mapping = dict(name="demo", repo="samples/demo", branch="main", skills=["gitea-api", "sample"])
         self.assertEqual(self.api("PUT", "programs/demo", json=mapping).status_code, 204)
         remote.side_effect = [catalog, catalog, {"id": "ses_demo"}]
         created = self.api("POST", "cases", data=dict(text="查證規格", program="demo", folder=str(self.run)))
@@ -541,6 +541,8 @@ class ServiceTests(unittest.TestCase):
         permissions = remote.call_args.args[2]["permission"]
         self.assertTrue(any(r["permission"] == "*" and r["action"] == "deny" for r in permissions))
         self.assertFalse(any(r["permission"] == "bash" for r in permissions))
+        self.assertFalse(any("gitea" in rule["pattern"] for rule in permissions))
+        self.assertIn({"permission": "skill", "pattern": "sample", "action": "allow"}, permissions)
         remote.side_effect = None
         self.assertEqual(self.api("PUT", "programs/demo", json=dict(mapping, repo="samples/other")).status_code, 204)
         self.user()
@@ -554,6 +556,10 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual([call.kwargs for call in lookup.call_args_list],
                              [dict(base="gitea", repo="samples/demo", query=q) for q in
                               ("GITEA_GET pr 42", "GITEA_GET issue 19", "GITEA_GET comments 19 1")])
+            system = remote.call_args_list[-2].args[2]["system"]
+            self.assertIn("參考檔：sample。", system)
+            self.assertIn("不要讀取 ~/.gitea_token", system)
+            self.assertIn("GITEA_GET pr", system)
             self.assertIn("source evidence", remote.call_args_list[-2].args[2]["parts"][0]["text"])
             self.assertEqual([m["body"] for m in self.api("GET", path).json["messages"]], ["查證規格", "查證結果"])
             for repo, skills in (("samples/demo", "[]"), (None, '["gitea-api"]')):
