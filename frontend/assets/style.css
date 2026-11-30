@@ -80,9 +80,9 @@ h1 { margin: 6px 0; font: 800 clamp(27px, 3vw, 42px)/1.22 var(--serif); letter-s
 .human strong { text-align: right; }
 .human p { background: #f0dfcb; border-color: #d6bea4; border-radius: 12px 3px 12px 12px; }
 .message img { display: block; max-width: 100%; max-height: 220px; margin-top: 8px; border-radius: 5px; }
-#reply, #report, #mapping, #model-form, #programs:not(:empty) { border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); box-shadow: 0 3px 0 #d7cbb5; }
+#reply, #report, #mapping, #model-form, .agent-settings, #programs:not(:empty) { border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); box-shadow: 0 3px 0 #d7cbb5; }
 #reply { padding: 16px 20px; }
-#report, #mapping, #model-form { margin-top: 18px; padding: clamp(18px, 2.6vw, 32px); }
+#report, #mapping, #model-form, .agent-settings { margin-top: 18px; padding: clamp(18px, 2.6vw, 32px); }
 form > label { display: block; margin-bottom: 16px; font-weight: 650; }
 small { margin-left: 4px; font-weight: 500; font-size: 12px; color: var(--brick); }
 article:has(> #intake:not([hidden])), #intake, #report, #report .draft {
@@ -397,3 +397,5 @@ body:has(#login:not([hidden])) header {
 .picker-results button { text-align: left; overflow-wrap: anywhere; }
 
 #mapping input[name="program_path"]::placeholder { color: #999; opacity: 1; }
+
+.agent-settings pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }

@@ -399,6 +399,28 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.api("GET", "admin/model").json, {"model": "test/vendor/model"})
 
     @patch("app.remote")
+    def test_investigation_agent(self, remote):
+        env = dict(self.env, SSH_SITES={"worker": dict(name="Remote Lab", url="http://worker.invalid", target="worker")})
+        self.client = create_app(env).test_client()
+        path = "admin/investigation-agent"
+        self.assertEqual(self.api("GET", path).status_code, 401)
+        self.user()
+        self.assertEqual(self.api("GET", path).status_code, 403)
+        self.user(admin=True)
+        self.assertEqual(self.api("GET", path + "?site=unknown").status_code, 400)
+        remote.assert_not_called()
+        remote.return_value = [{"name": "other", "prompt": "other"}, {"name": "investigate-web", "prompt": "line 1\nline 2"}]
+        response = self.api("GET", path + "?site=Remote+Lab")
+        self.assertEqual(response.json, {"prompt": "line 1\nline 2"})
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(remote.call_args.args[1], "http://worker.invalid/agent")
+        remote.return_value = []
+        self.assertEqual(self.api("GET", path).status_code, 404)
+        self.assertEqual(remote.call_args.args[1], "agent/agent")
+        remote.return_value = [{"name": "investigate-web"}]
+        self.assertEqual(self.api("GET", path).status_code, 502)
+
+    @patch("app.remote")
     def test_available_models(self, remote):
         self.assertEqual(self.api("GET", "admin/models").status_code, 401)
         self.user()
