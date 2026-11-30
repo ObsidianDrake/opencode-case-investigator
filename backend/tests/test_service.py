@@ -766,6 +766,59 @@ class ServiceTests(unittest.TestCase):
         for call in remote.call_args_list:
             self.assertEqual(parse_qs(urlsplit(call.args[1]).query)["directory"], [str(snapshot)])
 
+    @patch("app.remote")
+    def test_continue_after_reasoning_only(self, remote):
+        self.user()
+        with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence) VALUES(?,?,?,?)",
+                             (1, str(self.run), "ses_demo", "original evidence")).lastrowid
+            db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
+        path = "cases/%d" % cid
+        remote.side_effect = [{"parts": [{"type": "reasoning", "text": "checking"}]},
+                              {"info": {"finish": "tool-calls"}, "parts": [{"type": "text", "text": "checking logs"}]},
+                              {"info": {"finish": "length"}, "parts": [{"type": "text", "text": "partial"}]},
+                              {"parts": [{"type": "text", "text": "answer"}]}, {"title": "demo"}]
+        self.assertEqual(self.api("POST", path + "/turn").status_code, 204)
+        sends = [call.args for call in remote.call_args_list[:4]]
+        self.assertEqual(len({call[2]["messageID"] for call in sends}), 4)
+        self.assertIn("original evidence", sends[0][2]["parts"][0]["text"])
+        for call in sends[1:]:
+            self.assertEqual(sends[0][1], call[1])
+            self.assertTrue(call[2]["parts"][0]["text"].startswith("Continue."))
+            self.assertNotIn("original evidence", str(call[2]["parts"]))
+        self.assertEqual([m["body"] for m in self.api("GET", path).json["messages"]], ["question", "answer"])
+
+    @patch("app.remote")
+    def test_abort_between_continuations(self, remote):
+        self.user()
+        with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence) VALUES(?,?,?,?)",
+                             (1, str(self.run), "ses_demo", "evidence")).lastrowid
+            db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
+        path = "cases/%d" % cid
+        reading, release = threading.Event(), threading.Event()
+        def upstream(operation, url, data, headers, **kwargs):
+            if "read thinking" in operation:
+                reading.set()
+                self.assertTrue(release.wait(5))
+                return []
+            if "title" in operation:
+                return {"title": "demo"}
+            self.assertIn("send message", operation)
+            return {"info": {"id": "step"}, "parts": []}
+        remote.side_effect = upstream
+        with ThreadPoolExecutor(1) as pool:
+            turn = pool.submit(self.api, "POST", path + "/turn")
+            try:
+                self.assertTrue(reading.wait(5))
+                token = self.api("GET", path + "/activity").json
+                self.assertEqual(self.api("POST", path + "/abort", data=token).status_code, 204)
+            finally:
+                release.set()
+            self.assertEqual(turn.result().status_code, 204)
+        self.assertEqual(sum("send message" in c.args[0] for c in remote.call_args_list), 1)
+        self.assertIn("終止", self.api("GET", path).json["messages"][-1]["body"])
+
     def test_clone_pins_each_case_revision(self):
         repo = self.root/"repos"/"samples"/"demo.git"
         repo.mkdir(parents=True)
