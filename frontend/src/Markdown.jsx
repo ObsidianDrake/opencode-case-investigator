@@ -30,6 +30,30 @@ export const LinkedText = memo(function LinkedText({ text }) {
   return <span className="linked-text" dangerouslySetInnerHTML={markup} />;
 });
 
+function renderCode(text) {
+  return /https?:\/\//i.test(text) ? plainText.renderInline(text) : parser.utils.escapeHtml(text);
+}
+
+// Fences keep markdown-it's language classes and the Bash copy wrapper below.
+parser.options.highlight = renderCode;
+parser.renderer.rules.code_block = (tokens, index) =>
+  `<pre><code>${renderCode(tokens[index].content)}</code></pre>\n`;
+
+// Leave code inside an explicit Markdown link to its existing destination.
+parser.core.ruler.push('linkify_inline_code', state => {
+  for (const block of state.tokens) {
+    if (block.type !== 'inline') continue;
+    let insideLink = false;
+    for (const token of block.children) {
+      if (token.type === 'link_open') insideLink = true;
+      if (token.type === 'link_close') insideLink = false;
+      if (token.type === 'code_inline' && !insideLink) token.type = 'linked_code_inline';
+    }
+  }
+});
+parser.renderer.rules.linked_code_inline = (tokens, index) =>
+  `<code>${renderCode(tokens[index].content)}</code>`;
+
 const renderFence = parser.renderer.rules.fence;
 parser.renderer.rules.fence = (tokens, index, ...args) => {
   const block = renderFence(tokens, index, ...args);
