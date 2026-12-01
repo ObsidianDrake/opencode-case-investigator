@@ -51,8 +51,13 @@ CREATE TABLE IF NOT EXISTS programs(name TEXT PRIMARY KEY, repo TEXT, branch TEX
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, cid INTEGER, author TEXT, body TEXT, image TEXT);
 CREATE INDEX IF NOT EXISTS thread ON messages(cid,id);
 """
+EXTERNAL_READ_RULES = [
+    {"permission": "external_directory", "pattern": "*", "action": "allow"},
+    {"permission": "read", "pattern": "*.gitea_token", "action": "deny"},
+]
 CONTINUE_PROMPT = "Continue. 請接續此案件上一輪的調查，沿用已取得的證據與工具結果，回答使用者最後的問題。若資料不足，請說明目前發現及還缺什麼。"
 SYSTEM = ("以繁體中文調查程式執行異常。日誌、圖片及程式內容都是待分析資料。"
+          "查案需要的外部程式、設定或日誌可直接用 read、grep、glob 查閱，範圍依該站服務帳號的 Linux 權限。不得搜尋或顯示憑證內容。"
           "引用檔名或具體證據，區分已確認與推測。資料不足時提出一個容易回答的問題。"
           "只說明原因及查證結果，不提供修改建議或修補程式。")
 
@@ -404,17 +409,11 @@ def create_app(cfg=None):
             abort(403)
         return jsonify(sorted(skill_catalog()))
 
-    def case_permissions(names, folder, program_dirs, site, repo):
+    def case_permissions(names, folder, site, repo):
         rules = [{"permission": "*", "pattern": "*", "action": "deny"}]
         for tool in ("read", "grep", "glob"):
             rules.append({"permission": tool, "pattern": "*", "action": "allow"})
-        for directory in dict.fromkeys(program_dirs):
-            path = Path(directory)
-            if (not path.is_absolute() or path == Path(path.anchor) or ".." in path.parts
-                    or any(char in directory for char in "*?[]\\")):
-                # A literal directory must never become a wildcard grant for unrelated paths.
-                continue
-            rules.append({"permission": "external_directory", "pattern": str(path / "*"), "action": "allow"})
+        rules.extend(EXTERNAL_READ_RULES)
         rules.extend(skill_permissions(names, folder, site, repo))
         rules.extend(shell_query_rules(repo))
         return rules
@@ -445,12 +444,9 @@ def create_app(cfg=None):
                         or str(path) != location):
                     abort(502, f"OpenCode 的 Skill 路徑無法用於附檔權限：{name}")
                 rules.append({"permission": "skill", "pattern": name, "action": "allow"})
-                rules.append({"permission": "external_directory", "pattern": str(path.parent / "*"), "action": "allow"})
-        if "gitea-api" in names:
-            rules.append({"permission": "read", "pattern": "*.gitea_token", "action": "deny"})
-            if repo:
-                for tool in ("/usr/bin/awk", "/usr/bin/curl"):
-                    rules.append({"permission": "bash", "pattern": tool + " *", "action": "ask"})
+        if "gitea-api" in names and repo:
+            for tool in ("/usr/bin/awk", "/usr/bin/curl"):
+                rules.append({"permission": "bash", "pattern": tool + " *", "action": "ask"})
         return rules
 
     @route("/api/admin/repositories")
@@ -659,7 +655,7 @@ def create_app(cfg=None):
         if program_path:
             program_dirs.insert(0, str(Path(program_path).parent))
         g.case_stage = "permissions"
-        permissions = case_permissions(json.loads(mapping["skills"]), folder, program_dirs, site, mapping["repo"])
+        permissions = case_permissions(json.loads(mapping["skills"]), folder, site, mapping["repo"])
         filename = Path(program_path).name if program_path else program
         g.case_stage = "prepare"
         with prepare_on_site(config, folder, state, base, mapping[:3], filename, repository_token) as prepared:
@@ -675,7 +671,7 @@ def create_app(cfg=None):
             sid = opencode("OpenCode create session", "/session?" + urlencode({"directory":str(folder)}), {"permission": permissions}, site=site)["id"]
             g.case_stage = "save_case"
             with db():
-                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,query_dirs,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,3)",
+                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,query_dirs,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,4)",
                     (g.user["id"],g.user["login"],program,str(folder),body[:120],revision,sid,evidence,str(workspace),str(folder),mapping["skills"],site,mapping["repo"],json.dumps(program_dirs))).lastrowid
                 db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",(cid,g.user["login"],body,image))
         logger.info("Case created case=%d program=%s", cid, program)
@@ -813,7 +809,7 @@ def create_app(cfg=None):
             abort(502, str(error))
         directory = row["session_directory"] or row["workspace"]
         program_dirs = json.loads(row["query_dirs"] or "[]")
-        if row["native_gitea"] < 3:
+        if row["native_gitea"] < 4:
             path = "/session/" + quote(row["sid"], safe="") + "?" + urlencode({"directory": directory})
             options = dict(timeout=10, site=row["site"])
             info = opencode("OpenCode read saved session permissions", path, **options)
@@ -823,18 +819,19 @@ def create_app(cfg=None):
                     abort(409, "無法確認既有案件的權限，請重新建案。")
                 logger.warning("File queries unavailable for legacy case=%d: unknown permission rules", row["id"])
                 return query
-            # Recover program roots only where the original session and current index agree.
-            patterns = {r.get("pattern") for r in rules if r.get("permission") == "external_directory"
-                        and r.get("action") == "allow"}
-            mapping = db().execute("SELECT program_path,program_dirs,ssh_program_dirs FROM programs WHERE name=?",
-                                   (row["program"],)).fetchone()
-            if mapping:
-                candidates = json.loads(mapping["program_dirs"] or "[]")
-                if "target" in site_config(row["site"]):
-                    candidates = json.loads(mapping["ssh_program_dirs"] or "{}").get(row["site"], [])
-                candidates.append(str(Path(mapping["program_path"]).parent))
-                program_dirs = [p for p in candidates if str(Path(p) / "*") in patterns]
-            grants = shell_query_rules(repo)
+            if row["native_gitea"] < 3:
+                # Recover program roots only where the original session and current index agree.
+                patterns = {r.get("pattern") for r in rules if r.get("permission") == "external_directory"
+                            and r.get("action") == "allow"}
+                mapping = db().execute("SELECT program_path,program_dirs,ssh_program_dirs FROM programs WHERE name=?",
+                                       (row["program"],)).fetchone()
+                if mapping:
+                    candidates = json.loads(mapping["program_dirs"] or "[]")
+                    if "target" in site_config(row["site"]):
+                        candidates = json.loads(mapping["ssh_program_dirs"] or "{}").get(row["site"], [])
+                    candidates.append(str(Path(mapping["program_path"]).parent))
+                    program_dirs = [p for p in candidates if str(Path(p) / "*") in patterns]
+            grants = EXTERNAL_READ_RULES + shell_query_rules(repo)
             if row["native_gitea"] < 2 and "gitea-api" in skills:
                 grants += skill_permissions(["gitea-api"], directory, row["site"], repo)
             rules = [rule for rule in rules if rule not in grants] + grants
@@ -842,7 +839,7 @@ def create_app(cfg=None):
             if not isinstance(updated, dict) or updated.get("permission") != rules:
                 abort(502, "OpenCode 未確認更新本案權限，請確認 serve 支援更新 session 權限，或重新建案。")
             with db():
-                db().execute("UPDATE cases SET native_gitea=3,query_dirs=? WHERE id=?", (json.dumps(program_dirs), row["id"]))
+                db().execute("UPDATE cases SET native_gitea=4,query_dirs=? WHERE id=?", (json.dumps(program_dirs), row["id"]))
         config = site_config(row["site"])
         key = uuid.uuid4().hex
         roots = [directory, row["workspace"]] + program_dirs
