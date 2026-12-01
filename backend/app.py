@@ -25,7 +25,8 @@ from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
 from settings import internal_email, load_settings
-from evidence import REPOSITORY, WorkspaceError, inspect_program, run_evidence, write_image
+from evidence import REPOSITORY, WorkspaceError, history_workspace, inspect_program, run_evidence, write_image
+from git_queries import GitQueries
 from gitea_agent import GiteaQuery
 from site_workspace import configured_sites, prepare_on_site, ssh_call
 
@@ -439,7 +440,7 @@ def create_app(cfg=None):
         if "gitea-api" in names:
             rules.append({"permission": "read", "pattern": "*.gitea_token", "action": "deny"})
             if repo:
-                for tool in ("/usr/bin/awk", "/usr/bin/curl"):
+                for tool in ("/usr/bin/awk", "/usr/bin/curl", "git", "/usr/bin/git"):
                     rules.append({"permission": "bash", "pattern": tool + " *", "action": "ask"})
         return rules
 
@@ -665,7 +666,7 @@ def create_app(cfg=None):
             sid = opencode("OpenCode create session", "/session?" + urlencode({"directory":str(folder)}), {"permission": permissions}, site=site)["id"]
             g.case_stage = "save_case"
             with db():
-                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,2)",
                     (g.user["id"],g.user["login"],program,str(folder),body[:120],revision,sid,evidence,str(workspace),str(folder),mapping["skills"],site,mapping["repo"])).lastrowid
                 db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",(cid,g.user["login"],body,image))
         logger.info("Case created case=%d program=%s", cid, program)
@@ -803,7 +804,7 @@ def create_app(cfg=None):
                 query.pending(opencode, row)
         except ValueError as error:
             abort(502, str(error))
-        if not row["native_gitea"]:
+        if row["native_gitea"] < 2:
             # Repair the saved session in place. Keep its original directory grants.
             directory = row["session_directory"] or row["workspace"]
             path = "/session/" + quote(row["sid"], safe="") + "?" + urlencode({"directory": directory})
@@ -818,7 +819,20 @@ def create_app(cfg=None):
             if not isinstance(updated, dict) or updated.get("permission") != rules:
                 abort(502, "OpenCode 未確認更新本案權限，請確認 serve 支援更新 session 權限，或重新建案。")
             with db():
-                db().execute("UPDATE cases SET native_gitea=1 WHERE id=?", (row["id"],))
+                db().execute("UPDATE cases SET native_gitea=2 WHERE id=?", (row["id"],))
+        if query:
+            key = uuid.uuid4().hex
+            config = site_config(row["site"])
+
+            def manage_history(**args):
+                if "target" in config:
+                    return ssh_call(config, "history_workspace", key=key, **args)
+                return history_workspace(key, **args)
+
+            def prepare_history():
+                return manage_history(base=base, repo=repo, revision=row["revision"], token=repository_token)
+
+            query.git = GitQueries(key, prepare_history, manage_history)
         return query
 
     def monitor_gitea(query, row, active, done):
@@ -946,6 +960,11 @@ def create_app(cfg=None):
                 with turns_lock:
                     del active_turns[cid]
                 turn_slots.release()
+                if gitea and gitea.git.ready:
+                    try:
+                        gitea.git.cleanup()
+                    except (HTTPException, WorkspaceError, OSError):
+                        logger.warning("Git history cleanup failed case=%d", cid)
             logger.info("OpenCode reply saved case=%d", cid)
             session_title(row)
         return "",204

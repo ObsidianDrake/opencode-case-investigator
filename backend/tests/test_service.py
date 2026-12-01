@@ -541,7 +541,7 @@ class ServiceTests(unittest.TestCase):
         created = self.api("POST", "cases", data=dict(text="查證 issue 7", program="demo", folder=str(self.run)))
         self.assertEqual(created.status_code, 201)
         rules = remote.call_args.args[2]["permission"]
-        self.assertEqual([r["action"] for r in rules if r["permission"] == "bash"], ["ask", "ask"])
+        self.assertEqual([r["action"] for r in rules if r["permission"] == "bash"], ["ask", "ask", "ask", "ask"])
         self.assertIn(dict(permission="skill", pattern="gitea-api", action="allow"), rules)
         self.assertIn(dict(permission="external_directory", pattern="/srv/skills/gitea-api/*", action="allow"), rules)
         path = "cases/%d/turn" % created.json["id"]
@@ -549,6 +549,7 @@ class ServiceTests(unittest.TestCase):
         tool = dict(messageID="msg_assistant", callID="call_1")
         pending = dict(sessionID="ses_demo", id="per_demo", permission="bash", tool=tool)
         reply = {}
+        check_history = False
         def serve(operation, url, data, headers, **kwargs):
             if "/permission?" in url:
                 return [pending] if reply else []
@@ -565,6 +566,9 @@ class ServiceTests(unittest.TestCase):
                 self.assertIn("/repos/samples/demo/issues/7", command)
                 self.assertIn("同站 issue", data["system"])
                 command = command.replace("/samples/demo/", "/other/requests/")
+                if check_history:
+                    prefix = next(line for line in data["system"].splitlines() if line.startswith("/usr/bin/git "))
+                    command = prefix + "blame -L 2,2 HEAD -- demo.py"
                 reply.update(info={"parentID": data["messageID"]}, parts=[dict(tool="bash", callID="call_1",
                             state={"input": {"command": command}})])
                 self.assertTrue(done.wait(6))
@@ -573,7 +577,7 @@ class ServiceTests(unittest.TestCase):
         remote.side_effect = serve
         self.assertEqual(self.api("POST", path).status_code, 204)
         with sqlite3.connect(self.root / "state/cases.sqlite") as db:
-            db.execute("UPDATE cases SET native_gitea=0")
+            db.execute("UPDATE cases SET native_gitea=1")
             db.execute("UPDATE programs SET repo='samples/changed'")
         original = [r for r in rules if r["permission"] in ("*", "glob", "grep", "read") and r["pattern"] == "*"]
         def migrate(operation, url, data, headers, **kwargs):
@@ -581,16 +585,24 @@ class ServiceTests(unittest.TestCase):
                 return catalog
             if kwargs["method"] == "PATCH":
                 self.assertEqual(data["permission"][:len(original)], original)
+                self.assertIn(dict(permission="bash", pattern="/usr/bin/git *", action="ask"), data["permission"])
                 return data
             if "read saved session" in operation:
                 return {"permission": original}
             return serve(operation, url, data, headers, **kwargs)
+        check_history = True
         remote.side_effect = migrate
         done.clear()
         reply.clear()
-        self.assertEqual(self.api("POST", path, data={"text": "同案接續"}).status_code, 204)
+        with patch("app.history_workspace") as history:
+            self.assertEqual(self.api("POST", path, data={"text": "同案接續"}).status_code, 204)
+            prepare, cleanup = history.call_args_list
+            self.assertEqual(prepare.kwargs["repo"], "samples/demo")
+            self.assertEqual(prepare.kwargs["revision"], "revision")
+            self.assertEqual(cleanup.args, prepare.args)
+            self.assertEqual(cleanup.kwargs, {})
         with sqlite3.connect(self.root / "state/cases.sqlite") as db:
-            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (1, "samples/demo"))
+            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (2, "samples/demo"))
 
     @patch("app.remote")
     def test_image_only_intake(self, remote):
