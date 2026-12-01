@@ -181,10 +181,7 @@ def case_workspace(folder):
             raise WorkspaceError(403, "查案服務無法建立群組可寫的案件資料夾，請確認服務帳號屬於 run root 的群組，並檢查 .opencode-tmp 權限。") from None
 
 
-def source_context(state, base, mapping, filename, workspace, *, token=None):
-    repo, branch, entry = mapping
-    checkout = workspace / "source"
-    url = base + "/" + repo + ".git"
+def git_auth_options(url, token):
     options = []
     if token:
         if not url.startswith(("https://", "http://")):
@@ -193,6 +190,37 @@ def source_context(state, base, mapping, filename, workspace, *, token=None):
         helper = """!f() { if test "$1" = get; then printf '%s\\n' 'username=oauth2' "password=$CASE_GIT_PASSWORD"; fi; }; f"""
         options = ["-c", "credential.helper=", "-c", "credential." + url + ".helper=" + helper,
                    "-c", "http.followRedirects=false"]
+    return options
+
+
+def history_workspace(key, *, base=None, repo=None, revision=None, token=None):
+    # HOME is shared between the site worker and OpenCode even on distinct LSF hosts.
+    if not re.fullmatch(r"[0-9a-f]{32}", key):
+        raise WorkspaceError(400, "Git 查詢目錄識別碼無效。")
+    folder = Path.home() / (".case-investigator-history-" + key)
+    if base is None:
+        if folder.exists():
+            shutil.rmtree(folder)
+        return
+    if not REPOSITORY.fullmatch(repo) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision):
+        raise WorkspaceError(400, "案件未保存有效的 Git repository 或 commit。")
+    url = base.rstrip("/") + "/" + repo + ".git"
+    folder.mkdir(mode=0o700)
+    try:
+        git(folder, "init", "--quiet")
+        git(folder, *git_auth_options(url, token), "fetch", "--no-tags", "--depth=50",
+            "--", url, revision, credential=token)
+        git(folder, "-c", "core.hooksPath=/dev/null", "checkout", "--detach", revision)
+    except BaseException:
+        shutil.rmtree(folder)
+        raise
+
+
+def source_context(state, base, mapping, filename, workspace, *, token=None):
+    repo, branch, entry = mapping
+    checkout = workspace / "source"
+    url = base + "/" + repo + ".git"
+    options = git_auth_options(url, token)
     # Start credentialed Git in trusted service state, outside the submitted run tree.
     fd = os.open(workspace, os.O_DIRECTORY)
     try:
@@ -286,6 +314,8 @@ def workspace_operation(operation, args):
         # Credentialed git starts outside any user-provided run tree.
         with tempfile.TemporaryDirectory() as trusted, prepare(state=trusted, **args) as result:
             return result
+    if operation == "history_workspace":
+        return history_workspace(**args)
     if operation == "image":
         return write_image(**args)
     if operation == "program":

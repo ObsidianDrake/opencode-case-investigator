@@ -81,6 +81,10 @@ make run
 
 網站核對案件、回合、完整指令與 API 路徑後自動回覆 `once`。查指定或直接引用的 issue 時，可讀取同一 Gitea 站台任一個服務帳號有權存取的 repository 的 issue 本文與留言，不需在程式索引登錄需求單所在的 repo。此權限使用站點服務帳號的 token，可能取得登入者個人帳號無權讀取的 private issue；請依查案服務的使用範圍配置 token。PR 本文與 PR commit 清單限建案時的程式碼 repository。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
 
+已啟用上述查詢的案件也可使用本機 Git 查閱版本。網站在每回合提供固定的 Git 指令前綴，逐次核對工作目錄、子命令與參數後自動核准。支援 `log`、`show`、`blame`、`diff`、`grep -e`、`rev-list`、`rev-parse`、`ls-tree`、`ls-files`、`cat-file`、`merge-base`、`shortlog`、`describe`、`show-ref`、`status`，以及列出 branch 和 tag。行級查證可使用 `blame -L 40,45 HEAD -- src/demo.pl` 或 `log -L 40,45:src/demo.pl HEAD`。範例中的檔名和行號需換成案件版本中的實際位置。
+
+第一次通過 Git 指令檢查時，網站使用建案相同的 Git 認證方式，從來源 repository 抓取建案 SHA 的歷史（深度 50），在該站點帳號的家目錄建立回合專用的私有 checkout。站點工作程序與 OpenCode 須使用同一個家目錄。所有 Git 查詢均反映這份固定版本及已抓取的 refs，包含 `status` 和 `diff`；共享 run root 的後續修改須從案件檔案查證。正常結束或終止回合後清除暫存 checkout。已有 Gitea 授權的舊案件在下次查案時更新 session 規則。
+
 ## 跨主機查案
 
 網站、Gitea 登入、程式索引與 `cases.sqlite` 集中在網站主機。在各站點分別啟動 OpenCode，各自設定獨立的本機資料庫，並部署 `investigate-web`、所選模型與 Skills。管理頁面的模型及 Skill 選項來自本機 OpenCode，建案時會向選定主機確認所選的 Skill。
