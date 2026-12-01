@@ -17,10 +17,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from werkzeug.exceptions import ServiceUnavailable
 
-from app import create_app
+from app import CASE_PERMISSION_VERSION, create_app
 from file_queries import ASK_RULE
 from evidence import prepare, write_image
 from site_workspace import configured_sites, ssh_call
+
+
+NATIVE_COMMANDS = [dict(permission="bash", pattern=cmd + " *", action="allow")
+                   for cmd in ("git", "/usr/bin/git", "/usr/bin/curl")]
 
 
 class ServiceTests(unittest.TestCase):
@@ -529,7 +533,7 @@ class ServiceTests(unittest.TestCase):
             {"permission": key, "pattern": pattern, "action": "allow"} for key, pattern in
             [("read", "*"), ("grep", "*"), ("glob", "*")]] + [dict(permission="external_directory", pattern="*", action="allow"),
                 dict(permission="read", pattern="*.gitea_token", action="deny"),
-                dict(permission="skill", pattern="sample", action="allow"), ASK_RULE] + [dict(permission="bash", pattern=cmd + " *", action="ask") for cmd in ("git", "/usr/bin/git")])
+                dict(permission="skill", pattern="sample", action="allow"), ASK_RULE] + NATIVE_COMMANDS)
         remote.side_effect = [{"parts": [{"type": "text", "text": "OK"}]}, {"title": "OK"}]
         self.assertEqual(self.api("POST", "cases/%s/turn" % created.json["id"]).status_code, 204)
         self.assertIn("sample", remote.call_args_list[-2].args[2]["system"])
@@ -544,7 +548,7 @@ class ServiceTests(unittest.TestCase):
         case = self.api("POST", "cases", data=dict(program="demo", folder=str(self.run), text="比較部署程式"))
         self.assertEqual(case.status_code, 201)
         rules = remote.call_args.args[2]["permission"]
-        self.assertEqual([r for r in rules if r["permission"] == "bash"], [ASK_RULE])
+        self.assertEqual([r for r in rules if r["permission"] == "bash"], [ASK_RULE] + NATIVE_COMMANDS)
         (self.run / "new version.py").write_text("print(2)\n")
         response = threading.Event()
         message = {}
@@ -589,7 +593,8 @@ class ServiceTests(unittest.TestCase):
         created = self.api("POST", "cases", data=dict(text="查證 issue 7", program="demo", folder=str(self.run)))
         self.assertEqual(created.status_code, 201)
         rules = remote.call_args.args[2]["permission"]
-        self.assertEqual([r["action"] for r in rules if r["permission"] == "bash"], ["ask"] * 5)
+        self.assertEqual([r for r in rules if r["permission"] == "bash"],
+                         [dict(permission="bash", pattern="/usr/bin/awk *", action="ask"), ASK_RULE] + NATIVE_COMMANDS)
         self.assertIn(dict(permission="skill", pattern="gitea-api", action="allow"), rules)
         self.assertIn(dict(permission="external_directory", pattern="*", action="allow"), rules)
         path = "cases/%d/turn" % created.json["id"]
@@ -615,8 +620,7 @@ class ServiceTests(unittest.TestCase):
                 self.assertIn("同站 issue", data["system"])
                 command = command.replace("/samples/demo/", "/other/requests/")
                 if check_history:
-                    prefix = next(line for line in data["system"].splitlines() if line.startswith("/usr/bin/git "))
-                    command = prefix + "blame -L 2,2 HEAD -- demo.py"
+                    command = next(line for line in data["system"].splitlines() if line.endswith(" prepare-history"))
                 reply.update(info={"parentID": data["messageID"]}, parts=[dict(tool="bash", callID="call_1",
                             state={"input": {"command": command}})])
                 self.assertTrue(done.wait(6))
@@ -633,10 +637,12 @@ class ServiceTests(unittest.TestCase):
                 return catalog
             if kwargs["method"] == "PATCH":
                 self.assertEqual(data["permission"][:len(original)], original)
-                self.assertIn(dict(permission="bash", pattern="/usr/bin/git *", action="ask"), data["permission"])
+                for rule in NATIVE_COMMANDS:
+                    self.assertIn(rule, data["permission"])
+                    self.assertNotIn(dict(rule, action="ask"), data["permission"])
                 return data
             if "read saved session" in operation:
-                return {"permission": original}
+                return {"permission": original + [dict(rule, action="ask") for rule in NATIVE_COMMANDS]}
             return serve(operation, url, data, headers, **kwargs)
         check_history = True
         remote.side_effect = migrate
@@ -650,7 +656,7 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(cleanup.args, prepare.args)
             self.assertEqual(cleanup.kwargs, {})
         with sqlite3.connect(self.root / "state/cases.sqlite") as db:
-            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (4, "samples/demo"))
+            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (CASE_PERMISSION_VERSION, "samples/demo"))
 
     @patch("app.remote")
     def test_image_only_intake(self, remote):
@@ -910,7 +916,7 @@ class ServiceTests(unittest.TestCase):
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "retry"))
         original = [dict(permission="*", pattern="*", action="deny")]
         remote.side_effect = [{"permission": original}, {"permission": original + [dict(permission="external_directory", pattern="*", action="allow"),
-                                            dict(permission="read", pattern="*.gitea_token", action="deny"), ASK_RULE]},
+                                            dict(permission="read", pattern="*.gitea_token", action="deny"), ASK_RULE] + NATIVE_COMMANDS},
                               {"parts": [{"type": "text", "text": "ok"}]}, {"title": "old case"}]
         self.assertEqual(self.api("POST", "cases/%d/turn" % cid).status_code, 204)
         for call in remote.call_args_list:
@@ -920,8 +926,8 @@ class ServiceTests(unittest.TestCase):
     def test_continue_after_reasoning_only(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
-            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,4)",
-                             (1, str(self.run), "ses_demo", "original evidence")).lastrowid
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,?)",
+                             (1, str(self.run), "ses_demo", "original evidence", CASE_PERMISSION_VERSION)).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
         path = "cases/%d" % cid
         responses = iter([{"parts": [{"type": "reasoning", "text": "checking"}]},
@@ -943,8 +949,8 @@ class ServiceTests(unittest.TestCase):
     def test_abort_between_continuations(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
-            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,4)",
-                             (1, str(self.run), "ses_demo", "evidence")).lastrowid
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,?)",
+                             (1, str(self.run), "ses_demo", "evidence", CASE_PERMISSION_VERSION)).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
         path = "cases/%d" % cid
         reading, release = threading.Event(), threading.Event()
