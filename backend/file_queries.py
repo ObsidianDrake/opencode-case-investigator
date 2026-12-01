@@ -4,6 +4,7 @@ import os
 import re
 import resource
 import shlex
+import signal
 import stat
 import tempfile
 import time
@@ -103,7 +104,7 @@ def open_input(path, stack):
         os.close(fd)
 
 
-def copy_tree(path, dest, scope, budget):
+def copy_tree(path, dest, scope, budget, visible_only=False):
     # Scan via pinned descriptors and never hand a mutable shared tree to recursive diff.
     fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -115,9 +116,11 @@ def copy_tree(path, dest, scope, budget):
                 budget[0] -= 1
                 if budget[0] < 0 or time.monotonic() > budget[2]:
                     raise ValueError("目錄比對超過範圍，請指定較小的子目錄")
+                if visible_only and entry.name.startswith("."):
+                    continue
                 child = scoped_path(path / entry.name, scope)
                 if entry.is_dir(follow_symlinks=False):
-                    copy_tree(child, dest / entry.name, scope, budget)
+                    copy_tree(child, dest / entry.name, scope, budget, visible_only)
                 else:
                     with ExitStack() as stack:
                         stream = open_input(child, stack)
@@ -128,18 +131,23 @@ def copy_tree(path, dest, scope, budget):
                         if len(data) != size:
                             raise ValueError("檔案在比對期間改變")
                         budget[1] -= size
-                        (dest / entry.name).write_bytes(data)
+                        target = dest / entry.name
+                        target.write_bytes(data)
+                        if visible_only:
+                            info = os.fstat(stream.fileno())
+                            os.chmod(target, info.st_mode & 0o777)
+                            os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
     finally:
         os.close(fd)
 
 
-def execute_pipeline(cmd, filters, stdin=None, fds=(), cwd="/"):
+def execute_pipeline(cmd, filters, stdin=None, fds=(), cwd="/", stage_fds=None):
     with ExitStack() as stack:
         processes = []
         try:
-            for stage in [cmd] + filters:
+            for index, stage in enumerate([cmd] + filters):
                 proc = subprocess.Popen(stage, stdin=stdin if stdin is not None else subprocess.DEVNULL,
-                                        stdout=subprocess.PIPE, stderr=None, cwd=cwd, pass_fds=fds,
+                                        stdout=subprocess.PIPE, stderr=None, cwd=cwd, pass_fds=stage_fds[index] if stage_fds else fds,
                                         env={"LC_ALL": "C", "HOME": "/", "PATH": "/usr/bin:/bin",
                                              "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
                 processes.append(proc)
@@ -192,6 +200,15 @@ def request(encoded, scope):
     from shell_queries import compile_query
     command = bytes.fromhex(encoded).decode("utf-8")
     kind, args, filters = compile_query(command, scope, os.getcwd())
+    if kind.startswith("isolated-"):
+        from query_sandbox import run_isolated
+        def deadline(signum, frame):
+            raise TimeoutError("案件查詢超過 30 秒。")
+        signal.signal(signal.SIGALRM, deadline)
+        signal.alarm(30)
+        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024,) * 2)
+        with ExitStack() as stack:
+            return run_isolated(args, scope, stack)
     if kind == "file":
         return run(args, scope, filters, fixed_grep=False)
     history = Path.home() / (".case-investigator-history-" + scope["history"])

@@ -854,7 +854,7 @@ def create_app(cfg=None):
             if scope is not None:
                 args.update(scope=scope, source=Path(__file__).with_name("file_queries.py").read_text(encoding="utf-8"),
                             modules={name: Path(__file__).with_name(name).read_text(encoding="utf-8")
-                                     for name in ("git_queries.py", "shell_queries.py")})
+                                     for name in ("git_queries.py", "shell_queries.py", "query_sandbox.py")})
             if "target" in config:
                 return ssh_call(config, "file_query_workspace", **args)
             return file_query_workspace(**args)

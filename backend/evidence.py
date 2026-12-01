@@ -320,7 +320,7 @@ def file_query_workspace(key, scope=None, source=None, modules=None):
         if not python:
             raise WorkspaceError(503, "案件檔案查詢需要站點的系統 Python 3。")
         (folder / "scope.json").write_text(json.dumps(scope))
-        for name in ("git_queries.py", "shell_queries.py"):
+        for name in ("git_queries.py", "shell_queries.py", "query_sandbox.py"):
             if modules:
                 (folder / name).write_text(modules[name], encoding="utf-8")
         script = folder / "query"

@@ -79,6 +79,9 @@ make run
 
 所有案件都能使用 RHEL 8.10 的檔案查詢指令。在每個 OpenCode v1 serve 帳號的設定目錄安裝來自 `ObsidianDrake/opencode_config` 的 `plugins/case-shell.js` 至 `plugins/case-shell.js`，並重新載入 serve。轉接檔利用 `tool.execute.before` 處理有回合標記的 investigate-web 查詢。模型可直接使用一般 tcsh 語法，網站以正規表示式解析指令、參數及管線，逐次核准，再由案件專用執行器使用固定工具和參數執行。未載入轉接檔的站點仍可使用回合前綴。直接比對兩份部署程式或 QC 輸出時使用 `diff -u old.pl new.pl` 或 `cmp -s old.pl new.pl`，結束碼 1 表示有差異。也支援 `cat`、`head`、`tail`、`grep`（`-F` 搜尋固定字串）、`wc` 與 `sha256sum`。支援多檔 grep、wc，及 diff -ru 遞迴比對兩個目錄。目錄比對合計上限 2048 個項目與 64 MiB，遇到無法安全讀取的項目會停止。相對路徑以本次 workdir 為準（預設為案件 session 目錄），跨目錄比對可使用本案快照及登錄程式目錄下的絕對路徑。
 
+已載入外掛的站點可將已支援的唯讀 Git 子命令、檔案查詢工具與管線搭配使用，例如 `git log --grep fix --pretty='format:%h | %s' --date=iso-strict` 或 `grep -En -A 3 'error|failed' job.log | tail -n 20`。執行器讓工具解析查詢選項。原有查詢可直接執行；需要額外選項的查詢在唯讀環境執行，僅掛入本案快照或經檢查的輸入檔案。每台實際執行 OpenCode serve 的 Linux 主機需提供 `/usr/bin/bwrap`（bubblewrap）、`/usr/bin/ldd`、`libseccomp.so.2`，並允許服務帳號建立 user namespace。缺少隔離支援時會回報執行錯誤。Gitea API 仍透過原有授權管線。
+
+
 檔案查詢只開啟授權目錄下的非隱藏一般檔案，符號連結的實體目標也須在授權範圍內。每個輸入上限 32 MiB，輸出超過 256 KiB 會標示截短。檔案交給固定系統工具處理，允許用 head、grep 或 sed -n 起訖行p 篩選輸出，以及 cd 到本案 source 後執行 Git。站點工作程序與 OpenCode 使用同一個私有家目錄，執行主機需提供系統 Python 3 或 RHEL 8 的 platform-python。回合結束後服務清理查詢用的暫存目錄。
 
 在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手先載入 Skill 與所需參考檔，再使用 Bash 管線從 **該站點執行 OpenCode serve 的帳號**讀取 `~/.gitea_token`，經標準輸入交給 curl。JSON 與 HTTP 狀態直接回到同一個工具呼叫。憑證檔須為單行 token，該帳號需有目標 repo 的讀取權限。
