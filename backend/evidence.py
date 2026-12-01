@@ -225,7 +225,7 @@ def source_context(state, base, mapping, filename, workspace, *, token=None):
     fd = os.open(workspace, os.O_DIRECTORY)
     try:
         destination = "/proc/self/fd/%d/source" % fd
-        git(state, *options, "clone", "--no-local", "--depth=1", "--single-branch", "--branch", branch,
+        git(state, *options, "clone", "--no-local", "--depth=50", "--single-branch", "--branch", branch,
             "--no-checkout", "--", url, destination, credential=token, pass_fds=(fd,))
     finally:
         os.close(fd)

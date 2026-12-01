@@ -48,8 +48,7 @@ class CaseQueries:
     def prompt(self):
         file_prompt = ""
         if self.file_prefix:
-            file_prompt = ("\nCASE_QUERY_TURN=" + self.turn_key + "\n請直接用一般 tcsh 指令查案，例如 diff -ru old new | head -n 100、"
-                           "git grep -rn -e word HEAD -- lib/ 或 git log -S word --oneline -- src/demo.pl。"
+            file_prompt = ("\nCASE_FILE_QUERY_TURN=" + self.turn_key + "\n請直接用一般 tcsh 指令查案，例如 diff -ru old new | head -n 100。"
                            "若站點尚未安裝指令轉接檔，才使用以下前綴：\n"
                            + self.file_prefix + "\n例如 diff -u old.pl new.pl、cmp -s old.pl new.pl、"
                            "grep -n '關鍵字' job.log、head -n 40 job.log、tail -n 50 job.log、cat -n demo.pl、"
@@ -57,13 +56,13 @@ class CaseQueries:
                            + "，也可指定本案 source 為 workdir。相對路徑以 workdir 為準。跨目錄比對可用絕對路徑，"
                            "含空白的路徑加引號。每次執行一條，不需要 cd。diff 或 cmp 結束碼 1 表示有差異。"
                            "\n完整比對範例（請代入實際的檔案路徑）：\n" + self.file_prefix + "diff -u old.pl new.pl")
-        git_prompt = ""
+        git_prompt = ("\n所有案件都可以直接執行 git、/usr/bin/git 和 /usr/bin/curl。查案只讀取資料；"
+                      "直接把 repository 目錄設為 bash workdir，或用 git -C 指定。")
         if self.git:
-            git_prompt = ("\n本案 Git 唯讀查詢會自動核准。bash workdir 使用本案執行目錄或 source；未安裝轉接檔時，Git 指令使用此前綴：\n"
-                          + self.git.prefix + "\n直接接子命令，勿再 cd。可用 log、show、blame、diff、grep -e、ls-tree、ls-files、"
-                          "rev-parse、rev-list、merge-base、describe、branch --list、tag --list、status、shortlog、cat-file、show-ref。檔案使用 repo 相對路徑。"
-                          "例如 blame -L 40,45 HEAD -- src/demo.pl 或 log -L 40,45:src/demo.pl HEAD。"
-                          "查詢的是案件記錄的 commit 快照，歷史深度 50。")
+            git_prompt += ("本案 Git 工作目錄為 " + self.file_scope["source"]
+                           + "。追查指定行可用 git log -L 40,45:src/demo.pl HEAD。"
+                           "若舊案的淺層 checkout 缺少歷史，先執行以下指令取得本案 SHA 的歷史目錄（深度 50），"
+                           "再以輸出的目錄作為 Git workdir：\n" + self.file_prefix + "prepare-history")
         if self.allowed is None:
             return file_prompt + git_prompt
         return (file_prompt + git_prompt + "\n已授權本案唯讀 Gitea 查詢。需要時，請依 gitea-api Skill 查證，親自用 bash 工具執行下列單行管線。"
@@ -120,13 +119,16 @@ class CaseQueries:
             if self.file_prefix and command.startswith(self.file_prefix):
                 if cwd not in (None, ".", directory, workspace.rstrip("/") + "/source"):
                     return False
-                try:
-                    _, _, paths = shell_arguments(command[len(self.file_prefix):])
-                    scope = self.file_scope if cwd in (None, ".") else dict(self.file_scope, directory=cwd)
-                    for path in paths:
-                        scoped_path(path, scope)
-                except ValueError:
-                    return False
+                if self.git and command == self.file_prefix + "prepare-history":
+                    self.git.ensure_ready()
+                else:
+                    try:
+                        _, _, paths = shell_arguments(command[len(self.file_prefix):])
+                        scope = self.file_scope if cwd in (None, ".") else dict(self.file_scope, directory=cwd)
+                        for path in paths:
+                            scoped_path(path, scope)
+                    except ValueError:
+                        return False
                 if not self.files_ready:
                     self.manage_files(self.file_scope)
                     self.files_ready = True
@@ -161,8 +163,6 @@ class CaseQueries:
                 reason += " 檔案比對範例：" + self.file_prefix + "diff -u old.pl new.pl"
             if self.allowed:
                 reason += " Gitea API 查詢請使用完整的授權管線。"
-            if self.git:
-                reason += " Git 查詢請保留工作目錄，移除 cd，改用此前綴接 Git 子命令：" + self.git.prefix
             if item.get("permission") == "bash" and tool.get("messageID") and tool.get("callID"):
                 path = "/session/{}/message/{}?{}".format(quote(row["sid"], safe=""),
                                                          quote(tool["messageID"], safe=""), query)

@@ -224,6 +224,9 @@ if __name__ == "__main__":
             scope = json.load(stream)
         if len(sys.argv) == 3 and sys.argv[1] == "request":
             sys.exit(request(sys.argv[2], scope))
+        if sys.argv[1:] == ["prepare-history"] and scope.get("history"):
+            print(Path.home() / (".case-investigator-history-" + scope["history"]))
+            sys.exit(0)
         sys.exit(run(sys.argv[1:], scope))
     except (OSError, ValueError, RuntimeError) as error:
         sys.exit(str(error))
