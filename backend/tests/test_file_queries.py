@@ -36,7 +36,7 @@ class FileQueryTests(unittest.TestCase):
         with patch.dict(os.environ, HOME=self.home):
             root = Path(file_queries.__file__).parent
             file_query_workspace(self.key, scope, (root / "file_queries.py").read_text(),
-                                 {p: (root / p).read_text() for p in ("shell_queries.py", "git_queries.py")})
+                                 {p: (root / p).read_text() for p in ("shell_queries.py", "git_queries.py", "query_sandbox.py")})
 
     def permits(self, command):
         part = dict(tool="bash", callID="call", state=dict(input=dict(command=command)))
@@ -105,7 +105,39 @@ class FileQueryTests(unittest.TestCase):
         for raw in ("diff Central/a UAT/a | head -n 1 /etc/passwd", "git -C /tmp status",
                     "head -n 3 /etc/passwd", "git log > outfile", "cat Central/a && echo more",
                     "git grep -e word HEAD -- ../outside", "diff Central UAT | sed -n '1w bad'",
-                    "git grep word HEAD | grep -f pattern word", "cat $(pwd)"):
+                    "git grep word HEAD | grep -f /etc/private word", "cat $(pwd)"):
+            with self.subTest(raw=raw):
+                self.assertFalse(self.permits(self.query.file_prefix + "request " + raw.encode().hex()))
+
+    @unittest.skipUnless(os.access("/usr/bin/bwrap", os.X_OK), "bubblewrap is required for isolated queries")
+    def test_option_rich_queries_on_real_case_runner(self):
+        self.scope["history"] = self.key
+        self.query.git = Mock()
+        history = Path(self.home, ".case-investigator-history-" + self.key)
+        history.mkdir()
+        for args in (["init", "-q"], ["-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                                     "commit", "--allow-empty", "-qm", "Fix seal handling"]):
+            subprocess.run(["git"] + args, cwd=history, check=True)
+        (self.run_dir / "job.log").write_text("first\nseal123\nlast\n")
+        examples = (
+            ("git -C " + str(self.source) + " --no-pager log --regexp-ignore-case --grep fix "
+             "--pretty='format:%h | %s' --date=iso-strict", "Fix seal handling"),
+            ("grep -En -A 1 'seal[0-9]+' job.log | tail -n 2", "3-last"),
+            ("cat --show-ends job.log | wc --lines", "3"),
+            ("wc --max-line-length job.log", "7"),
+            ("ls -lh job.log", "job.log"),
+        )
+        for raw, expected in examples:
+            encoded = raw.encode().hex()
+            with self.subTest(raw=raw):
+                self.assertTrue(self.permits(self.query.file_prefix + "request " + encoded))
+                result = subprocess.run([str(Path(self.home, ".case-investigator-read-" + self.key, "query")),
+                                         "request", encoded], cwd=self.run_dir, env=dict(os.environ, HOME=self.home),
+                                        capture_output=True, text=True, timeout=8)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+        for raw in ("git log --out=bad", "git log --ext-diff", "git push origin HEAD", "tail -F job.log",
+                    "git -C /tmp log --all", "cat -A /etc/passwd", "cat -A job.log | head >out"):
             with self.subTest(raw=raw):
                 self.assertFalse(self.permits(self.query.file_prefix + "request " + raw.encode().hex()))
 

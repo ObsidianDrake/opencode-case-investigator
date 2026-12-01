@@ -98,7 +98,10 @@ class GitQueries:
                     continue
                 if re.fullmatch(r"(?:-n?|--max-count=)" + COUNT, arg):
                     continue
-                if op == "log" and re.fullmatch(r"--grep=[a-zA-Z0-9_ ./:-]+", arg):
+                if op == "log" and (arg == "--grep" or arg.startswith("--grep=")):
+                    pattern = next(args, "") if arg == "--grep" else arg[7:]
+                    if not re.fullmatch(r"[a-zA-Z0-9_ ./:-]+", pattern):
+                        return False
                     continue
             if op in ("log", "show") and re.fullmatch(r"--(?:pretty|format)=(?:oneline|short|medium|full|fuller|(?:format:)?(?:%[HhPpsbBn]|%a[ndte]|[ ,.-])+)", arg):
                 continue
@@ -120,6 +123,8 @@ class GitQueries:
                 revision, path = arg.split(":", 1)
                 if re.fullmatch(REV, revision) and repo_path(path):
                     continue
+            if op == "log" and "/" in arg and repo_path(arg):
+                continue
             if op in REVISION_OPS and re.fullmatch(RANGE, arg):
                 continue
             return False

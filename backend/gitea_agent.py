@@ -106,7 +106,7 @@ class CaseQueries:
                     kind, _, _ = compile_query(raw, self.file_scope, directory if cwd in (None, ".") else cwd)
                 except ValueError:
                     return False
-                if kind != "file":
+                if kind in ("git", "isolated-git", "history-list"):
                     if not self.git:
                         return False
                     self.git.ensure_ready()

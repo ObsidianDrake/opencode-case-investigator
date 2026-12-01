@@ -1,8 +1,8 @@
 """Compile literal tcsh query syntax into argument vectors. Never evaluate shell text."""
 import re
 
-from file_queries import arguments, scoped_path
-from git_queries import GitQueries, REV, repo_path
+from file_queries import FLAGS as FILE_COMMANDS, arguments, scoped_path
+from git_queries import FLAGS as GIT_COMMANDS, GitQueries, REV, repo_path
 
 TOKEN = re.compile(r"""[ \t]+|&&|\||'([^'\n\r]*)'|"([^"\n\r$!`]+)"|([\w./:@%+,=^~-]+)""")
 NUMBER = r"[0-9]{1,5}"
@@ -22,7 +22,7 @@ def stages(command):
         if value.isspace():
             continue
         if value in ("|", "&&"):
-            if not groups[-1] or len(groups) >= 5:
+            if not groups[-1] or len(groups) >= 15:
                 raise ValueError("無效的管線")
             groups.extend([value, []])
         else:
@@ -53,6 +53,63 @@ def output_filter(args):
     raise ValueError("不支援的輸出篩選")
 
 
+# Options which explicitly ask for mutation, a subprocess, an indirect host
+# input, or an unbounded wait. Unknown formatting/search options are handled
+# by the utility inside the read-only sandbox, including short option bundles.
+RISK_OPTIONS = {
+    "git": ("--output", "--ext-diff", "--textconv", "--filters", "--no-index",
+            "--open-files-in-pager", "--contents", "--pathspec-from-file", "--exec",
+            "--show-signature", "--use-mailmap-file", "--recurse-submodules"),
+    "diff": ("--paginate",),
+    "wc": ("--files0-from",),
+    "sha256sum": ("--check",),
+    "tail": ("--follow", "--retry", "--pid"),
+}
+RISK_SHORT = {"diff": "l", "sha256sum": "c", "tail": "fF"}
+
+
+def isolated_query(parts, scope, cwd):
+    stages = []
+    for index, argv in enumerate(parts[::2]):
+        name, args = tool(argv), argv[1:]
+        if name == "git":
+            if index or not scope.get("history") or not args or args[0] not in GIT_COMMANDS:
+                raise ValueError("僅允許案件 Git 唯讀子命令")
+            if args[0] in ("branch", "tag") and not GitQueries.permits_args(args):
+                if len(args) < 2 or not args[1].startswith("-"):
+                    raise ValueError("分支與標籤僅允許查詢")
+                mutators = ("--delete", "--move", "--copy", "--edit-description", "--set-upstream-to",
+                            "--unset-upstream", "--create-reflog", "--sign", "--annotate", "--force")
+                if any(a.split("=")[0] in mutators or re.fullmatch(r"-[dDmMcCfas]+", a) for a in args[1:]
+                       if a != "-a" or args[0] != "branch"):
+                    raise ValueError("分支與標籤僅允許查詢")
+                args = [args[0], "--list"] + args[1:]
+        elif name not in FILE_COMMANDS and name != "ls":
+            if index and name == "sed":
+                stages.append(["sed"] + output_filter(argv)[1:])
+                continue
+            raise ValueError("不支援的查詢工具")
+        checking_options = True
+        for arg in args:
+            if arg == "--":
+                checking_options = False
+            option, sep, value = arg.partition("=")
+            if checking_options and option.startswith("--") and len(option) > 2:
+                if any(risk.startswith(option) for risk in RISK_OPTIONS.get(name, ())):
+                    raise ValueError("此選項會牽涉額外檔案、外部程式或持續監聽")
+            elif checking_options and re.fullmatch(r"-[A-Za-z]+", option) and any(ch in option[1:] for ch in RISK_SHORT.get(name, "")):
+                raise ValueError("此選項不適用於唯讀查詢")
+            operand = value if sep and option.startswith("-") else arg
+            if ".." in operand.split("/"):
+                raise ValueError("路徑超出案件範圍")
+            if operand.startswith("/"):
+                if name == "git":
+                    raise ValueError("Git 路徑需相對於案件快照")
+                scoped_path(operand, dict(scope, directory=cwd))
+        stages.append([name] + args)
+    return ("isolated-git" if stages[0][0] == "git" else "isolated-file"), stages, []
+
+
 def compile_query(command, scope, cwd):
     history = scope.get("history")
     # Only expand the single history directory issued by this turn.
@@ -72,16 +129,22 @@ def compile_query(command, scope, cwd):
         parts = parts[2:]
     if any(link != "|" for link in parts[1::2]):
         raise ValueError("不支援串接指令")
-    filters = [output_filter(a) for a in parts[2::2]]
     first = parts[0]
     name, args = tool(first), first[1:]
     if name == "git" and history:
-        if args[:1] == ["--no-pager"]:
-            args = args[1:]
-        if args[:1] == ["-C"]:
+        while args and args[0] in ("--no-pager", "-P", "-C"):
+            if args[0] != "-C":
+                args = args[1:]
+                continue
             if len(args) < 2 or args[1] not in ("@case-history", source):
                 raise ValueError("僅支援案件版本")
             args = args[2:]
+        parts[0] = ["git"] + args
+    try:
+        filters = [output_filter(a) for a in parts[2::2]]
+    except ValueError:
+        return isolated_query(parts, scope, cwd)
+    if name == "git" and history:
         # Interpret the common show -L N,M:HEAD:file spelling as a blob slice.
         if len(args) == 3 and args[:2] == ["show", "-L"]:
             match = re.fullmatch(r"([1-9][0-9]{0,6},[1-9][0-9]{0,6}):(" + REV + r"):(.+)", args[2])
@@ -89,10 +152,13 @@ def compile_query(command, scope, cwd):
                 args = ["show", match[2] + ":" + match[3]]
                 filters.insert(0, ["/usr/bin/sed", "-n", match[1] + "p"])
         if not GitQueries.permits_args(args):
-            raise ValueError("不支援的 Git 查詢")
+            return isolated_query(parts, scope, cwd)
         return "git", args, filters
     args = [name] + args
-    _, _, paths = arguments(args)
+    try:
+        _, _, paths = arguments(args)
+    except ValueError:
+        return isolated_query(parts, scope, cwd)
     for path in paths:
         scoped_path(path, dict(scope, directory=cwd))
     return "file", args, filters
