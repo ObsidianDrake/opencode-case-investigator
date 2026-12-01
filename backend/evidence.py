@@ -304,6 +304,33 @@ def prepare(folder, state, base, mapping, filename, token):
         yield dict(workspace=str(workspace), revision=revision, source=source)
 
 
+def file_query_workspace(key, scope=None, source=None, modules=None):
+    if not re.fullmatch(r"[0-9a-f]{32}", key):
+        raise WorkspaceError(400, "案件檔案查詢識別碼無效。")
+    folder = Path.home() / (".case-investigator-read-" + key)
+    if scope is None:
+        if folder.exists():
+            shutil.rmtree(folder)
+        return
+    # This private directory is shared by the site's worker and OpenCode hosts.
+    folder.mkdir(mode=0o700)
+    try:
+        python = next((p for p in ("/usr/bin/python3", "/usr/libexec/platform-python")
+                       if os.access(p, os.X_OK)), None)
+        if not python:
+            raise WorkspaceError(503, "案件檔案查詢需要站點的系統 Python 3。")
+        (folder / "scope.json").write_text(json.dumps(scope))
+        for name in ("git_queries.py", "shell_queries.py"):
+            if modules:
+                (folder / name).write_text(modules[name], encoding="utf-8")
+        script = folder / "query"
+        script.write_text("#!" + python + " -I\n" + source, encoding="utf-8")
+        script.chmod(0o700)
+    except BaseException:
+        shutil.rmtree(folder)
+        raise
+
+
 def workspace_operation(operation, args):
     if operation == "inspect":
         folder, logs = run_evidence(args["folder"])
@@ -314,6 +341,8 @@ def workspace_operation(operation, args):
         # Credentialed git starts outside any user-provided run tree.
         with tempfile.TemporaryDirectory() as trusted, prepare(state=trusted, **args) as result:
             return result
+    if operation == "file_query_workspace":
+        return file_query_workspace(**args)
     if operation == "history_workspace":
         return history_workspace(**args)
     if operation == "image":

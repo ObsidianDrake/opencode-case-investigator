@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from evidence import workspace_operation
 from git_queries import GitQueries
-from gitea_agent import GiteaQuery
+from gitea_agent import CaseQueries
 
 
 class GitQueryTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class GitQueryTests(unittest.TestCase):
             git(upstream, "commit", "-qam", "after case creation")
             key = "a" * 32
             args = dict(key=key, base=base.as_uri(), repo="Team/Demo", revision=revision)
-            query = GiteaQuery("https://code.example", "Team/Demo")
+            query = CaseQueries("https://code.example", "Team/Demo")
             prepare = Mock(side_effect=lambda: workspace_operation("history_workspace", args))
             query.git = GitQueries(key, prepare, lambda: workspace_operation("history_workspace", {"key": key}))
             work = Path(temp, "shared", "source")

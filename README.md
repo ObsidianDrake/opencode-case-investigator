@@ -74,14 +74,18 @@ make run
    新建立的 `.opencode-tmp`、案件目錄與其子目錄使用 run root 的群組，權限為 `770`。一般檔案及附件為 `660`，原本可執行的程式為 `770`。同群組成員可修改檔案、清空案件目錄。刪除 run root 本身還需要其上一層目錄的刪除權限。各站點的服務帳號各自須能將產物設成對應 run root 的群組。
    舊版已建立的 clone 保留原權限。若要清理含舊案件的 run root，請由產生檔案的服務帳號在對應主機上將舊案件子目錄改成 run root 的群組並給予群組讀、寫、進入權限。
 3. 案件擷取執行位置第一層最多六個 log、err、out 檔，各取末尾 6000 bytes。程式入口最多擷取前 32000 bytes。OpenCode 可以從 run root 檢閱執行資料，也可以依案件提供的原始碼路徑讀取完整 checkout。
-4. 每案有獨立 OpenCode session。首次查案、使用者追問和管理員接手時，後端都指定 `investigate-web` agent。部署時須讓 OpenCode 從使用者提供的 run root 也能載入這個 agent。管理員可在程式索引選填 OpenCode Skills。新案件會將索引中的程式路徑傳給 agent，並允許 `read`、`glob`、`grep` 存取程式所在目錄及子目錄。管理員儲存索引時，也會記錄 symlink 解析後的程式目錄。若舊索引的 symlink 指向另一個目錄，或部署目標更換目錄，請重新儲存索引並開新案。另依所選 Skill 授權其名稱與附檔目錄。Skill 名稱沿用開案時的設定，Bash 預設拒絕，勾選 Gitea 查詢時的授權範圍如下。部署時使用專用且受限的 OpenCode 作業系統帳號，限制可讀取的部署資料範圍。升級前建立的 session 仍使用原快照目錄；要調查 run root 請重新開案。模型和 provider 憑證由 OpenCode 自己管理。每個有圖片的回合會先把原圖寫入該案子目錄下的 `attachments/message-<訊息編號>.png` 或 `.jpg`，再傳送文字路徑請 agent 用 `read` 開啟。聊天室預覽沿用 SQLite 中的附件。圖片辨識仍取決於工具與模型的影像能力。
+4. 每案有獨立 OpenCode session。首次查案、使用者追問和管理員接手時，後端都指定 `investigate-web` agent。部署時須讓 OpenCode 從使用者提供的 run root 也能載入這個 agent。管理員可在程式索引選填 OpenCode Skills。新案件會將索引中的程式路徑傳給 agent，並允許 `read`、`glob`、`grep` 存取程式所在目錄及子目錄。管理員儲存索引時，也會記錄 symlink 解析後的程式目錄。若舊索引的 symlink 指向另一個目錄，或部署目標更換目錄，請重新儲存索引並開新案。另依所選 Skill 授權其名稱與附檔目錄。Skill 名稱沿用開案時的設定，Shell 查案指令依下方規則逐次授權。部署時使用專用且受限的 OpenCode 作業系統帳號，限制可讀取的部署資料範圍。升級前建立的 session 仍使用原快照目錄；要調查 run root 請重新開案。模型和 provider 憑證由 OpenCode 自己管理。每個有圖片的回合會先把原圖寫入該案子目錄下的 `attachments/message-<訊息編號>.png` 或 `.jpg`，再傳送文字路徑請 agent 用 `read` 開啟。聊天室預覽沿用 SQLite 中的附件。圖片辨識仍取決於工具與模型的影像能力。
 5. 瀏覽器先儲存使用者訊息，再等待該回合回覆。服務使用本機檔案鎖避免同案並行送出。等待 OpenCode 調查回覆沒有應用程式時限。案件擁有者或管理員可以點「終止查案」中止該次回合，再於同案繼續提問。代理層的連線逾時需另行設定。案件及附件保存在部署環境。此版以單機部署為目標。
+
+所有案件都能使用 RHEL 8.10 的檔案查詢指令。在每個 OpenCode v1 serve 帳號的設定目錄安裝來自 `ObsidianDrake/opencode_config` 的 `plugins/case-shell.js` 至 `plugins/case-shell.js`，並重新載入 serve。轉接檔利用 `tool.execute.before` 處理有回合標記的 investigate-web 查詢。模型可直接使用一般 tcsh 語法，網站以正規表示式解析指令、參數及管線，逐次核准，再由案件專用執行器使用固定工具和參數執行。未載入轉接檔的站點仍可使用回合前綴。直接比對兩份部署程式或 QC 輸出時使用 `diff -u old.pl new.pl` 或 `cmp -s old.pl new.pl`，結束碼 1 表示有差異。也支援 `cat`、`head`、`tail`、`grep`（`-F` 搜尋固定字串）、`wc` 與 `sha256sum`。支援多檔 grep、wc，及 diff -ru 遞迴比對兩個目錄。目錄比對合計上限 2048 個項目與 64 MiB，遇到無法安全讀取的項目會停止。相對路徑以本次 workdir 為準（預設為案件 session 目錄），跨目錄比對可使用本案快照及登錄程式目錄下的絕對路徑。
+
+檔案查詢只開啟授權目錄下的非隱藏一般檔案，符號連結的實體目標也須在授權範圍內。每個輸入上限 32 MiB，輸出超過 256 KiB 會標示截短。檔案交給固定系統工具處理，允許用 head、grep 或 sed -n 起訖行p 篩選輸出，以及 cd 到本案 source 後執行 Git。站點工作程序與 OpenCode 使用同一個私有家目錄，執行主機需提供系統 Python 3 或 RHEL 8 的 platform-python。回合結束後服務清理查詢用的暫存目錄。
 
 在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手先載入 Skill 與所需參考檔，再使用 Bash 管線從 **該站點執行 OpenCode serve 的帳號**讀取 `~/.gitea_token`，經標準輸入交給 curl。JSON 與 HTTP 狀態直接回到同一個工具呼叫。憑證檔須為單行 token，該帳號需有目標 repo 的讀取權限。
 
 網站核對案件、回合、完整指令與 API 路徑後自動回覆 `once`。查指定或直接引用的 issue 時，可讀取同一 Gitea 站台任一個服務帳號有權存取的 repository 的 issue 本文與留言，不需在程式索引登錄需求單所在的 repo。此權限使用站點服務帳號的 token，可能取得登入者個人帳號無權讀取的 private issue；請依查案服務的使用範圍配置 token。PR 本文與 PR commit 清單限建案時的程式碼 repository。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
 
-已啟用上述查詢的案件也可使用本機 Git 查閱版本。網站在每回合提供固定的 Git 指令前綴，逐次核對工作目錄、子命令與參數後自動核准。支援 `log`、`show`、`blame`、`diff`、`grep -e`、`rev-list`、`rev-parse`、`ls-tree`、`ls-files`、`cat-file`、`merge-base`、`shortlog`、`describe`、`show-ref`、`status`，以及列出 branch 和 tag。行級查證可使用 `blame -L 40,45 HEAD -- src/demo.pl` 或 `log -L 40,45:src/demo.pl HEAD`。範例中的檔名和行號需換成案件版本中的實際位置。
+建案時有記錄程式碼 repository 的案件可使用本機 Git 查閱版本，無須勾選 Gitea Skill。一般 git、/usr/bin/git 及既有回合前綴均可經轉接檔指定案件 Git 快照，逐次核對工作目錄、子命令與參數後自動核准。支援 `log`、`show`、`blame`、`diff`、`grep -e`、`rev-list`、`rev-parse`、`ls-tree`、`ls-files`、`cat-file`、`merge-base`、`shortlog`、`describe`、`show-ref`、`status`，以及列出 branch 和 tag。行級查證可使用 `blame -L 40,45 HEAD -- src/demo.pl` 或 `log -L 40,45:src/demo.pl HEAD`。範例中的檔名和行號需換成案件版本中的實際位置。
 
 第一次通過 Git 指令檢查時，網站使用建案相同的 Git 認證方式，從來源 repository 抓取建案 SHA 的歷史（深度 50），在該站點帳號的家目錄建立回合專用的私有 checkout。站點工作程序與 OpenCode 須使用同一個家目錄。所有 Git 查詢均反映這份固定版本及已抓取的 refs，包含 `status` 和 `diff`；共享 run root 的後續修改須從案件檔案查證。正常結束或終止回合後清除暫存 checkout。已有 Gitea 授權的舊案件在下次查案時更新 session 規則。
 

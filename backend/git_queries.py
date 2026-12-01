@@ -35,8 +35,23 @@ FLAGS = {
 
 
 def repo_path(value):
+    value = value[:-1] if value.endswith("/") else value
     return (bool(re.fullmatch(r"[\w.,+@ /-]+", value)) and not value.startswith(("/", "-"))
             and all(p and p.lower() not in (".", "..", ".git") for p in value.split("/")))
+
+
+def grep_args(args):
+    args = list(args)
+    while args and (re.fullmatch(r"-[rinFl]+", args[0]) or args[0] in FLAGS["grep"]):
+        args.pop(0)
+    if args[:1] == ["-e"]:
+        args.pop(0)
+    if not args or not re.fullmatch(r"[\w ./:'\\-]{1,256}", args[0]) or args[0].startswith("-"):
+        return False
+    args.pop(0)
+    if args and re.fullmatch(REV, args[0]):
+        args.pop(0)
+    return not args or (args[0] == "--" and all(repo_path(p) for p in args[1:]))
 
 
 class GitQueries:
@@ -62,8 +77,14 @@ class GitQueries:
             args = shlex.split(tail)
         except ValueError:
             return False
+        return self.permits_args(args)
+
+    @staticmethod
+    def permits_args(args):
         if not args or args[0] not in FLAGS:
             return False
+        if args[0] == "grep":
+            return grep_args(args[1:])
         op, args = args[0], iter(args[1:])
         for arg in args:
             if arg in FLAGS[op]:
@@ -87,7 +108,9 @@ class GitQueries:
                 if not re.fullmatch(LINES, numbers) or (op == "log" and not repo_path(path)) or (op == "blame" and sep):
                     return False
                 continue
-            if op == "grep" and arg == "-e" and re.fullmatch(r"[a-zA-Z0-9_ ./:-]+", next(args, "")):
+            if op == "log" and arg.startswith("-S"):
+                if not re.fullmatch(r"[\w .:/-]{1,256}", arg[2:] or next(args, "")):
+                    return False
                 continue
             if op == "blame" and repo_path(arg):
                 continue
