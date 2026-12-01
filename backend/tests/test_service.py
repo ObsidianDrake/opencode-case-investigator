@@ -312,14 +312,18 @@ class ServiceTests(unittest.TestCase):
         rules = remote.call_args.args[2]["permission"]
         self.assertEqual(rules[0], {"permission": "*", "pattern": "*", "action": "deny"})
         allowed = [r["pattern"] for r in rules if r["permission"] == "external_directory" and r["action"] == "allow"]
-        self.assertEqual(allowed, [str(bindir / "*"), str(release / "*")])
+        self.assertEqual(allowed, ["*"])
+        with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+            roots = json.loads(db.execute("SELECT query_dirs FROM cases").fetchone()[0])
+        self.assertIn(str(release), roots)
+        self.assertNotIn(str(other), roots)
 
-        # Pre-upgrade registrations only grant their recorded directory.
+        # A registration without recorded shell roots still allows native external reads.
         with sqlite3.connect(self.root / "state/cases.sqlite") as db:
             db.execute("UPDATE programs SET program_dirs=NULL WHERE name='demo'")
         self.assertEqual(self.api("POST", "cases", data=form).status_code, 201)
         self.assertEqual([r["pattern"] for r in remote.call_args.args[2]["permission"]
-                          if r["permission"] == "external_directory"], [str(bindir / "*")])
+                          if r["permission"] == "external_directory"], ["*"])
 
     @patch("app.remote", return_value={"id": "session"})
     @patch("evidence.source_context", return_value=("revision", "source"))
@@ -523,8 +527,9 @@ class ServiceTests(unittest.TestCase):
         rules = remote.call_args.args[2]["permission"]
         self.assertEqual(rules, [{"permission": "*", "pattern": "*", "action": "deny"}] + [
             {"permission": key, "pattern": pattern, "action": "allow"} for key, pattern in
-            [("read", "*"), ("grep", "*"), ("glob", "*"), ("external_directory", str(self.program_file.parent / "*")), ("skill", "sample"),
-             ("external_directory", "/srv/skills/sample/*")]] + [ASK_RULE] + [dict(permission="bash", pattern=cmd + " *", action="ask") for cmd in ("git", "/usr/bin/git")])
+            [("read", "*"), ("grep", "*"), ("glob", "*")]] + [dict(permission="external_directory", pattern="*", action="allow"),
+                dict(permission="read", pattern="*.gitea_token", action="deny"),
+                dict(permission="skill", pattern="sample", action="allow"), ASK_RULE] + [dict(permission="bash", pattern=cmd + " *", action="ask") for cmd in ("git", "/usr/bin/git")])
         remote.side_effect = [{"parts": [{"type": "text", "text": "OK"}]}, {"title": "OK"}]
         self.assertEqual(self.api("POST", "cases/%s/turn" % created.json["id"]).status_code, 204)
         self.assertIn("sample", remote.call_args_list[-2].args[2]["system"])
@@ -586,7 +591,7 @@ class ServiceTests(unittest.TestCase):
         rules = remote.call_args.args[2]["permission"]
         self.assertEqual([r["action"] for r in rules if r["permission"] == "bash"], ["ask"] * 5)
         self.assertIn(dict(permission="skill", pattern="gitea-api", action="allow"), rules)
-        self.assertIn(dict(permission="external_directory", pattern="/srv/skills/gitea-api/*", action="allow"), rules)
+        self.assertIn(dict(permission="external_directory", pattern="*", action="allow"), rules)
         path = "cases/%d/turn" % created.json["id"]
         done = threading.Event()
         tool = dict(messageID="msg_assistant", callID="call_1")
@@ -645,7 +650,7 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(cleanup.args, prepare.args)
             self.assertEqual(cleanup.kwargs, {})
         with sqlite3.connect(self.root / "state/cases.sqlite") as db:
-            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (3, "samples/demo"))
+            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (4, "samples/demo"))
 
     @patch("app.remote")
     def test_image_only_intake(self, remote):
@@ -904,7 +909,8 @@ class ServiceTests(unittest.TestCase):
                              (1, str(self.run), str(snapshot), "old", "legacy")).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "retry"))
         original = [dict(permission="*", pattern="*", action="deny")]
-        remote.side_effect = [{"permission": original}, {"permission": original + [ASK_RULE]},
+        remote.side_effect = [{"permission": original}, {"permission": original + [dict(permission="external_directory", pattern="*", action="allow"),
+                                            dict(permission="read", pattern="*.gitea_token", action="deny"), ASK_RULE]},
                               {"parts": [{"type": "text", "text": "ok"}]}, {"title": "old case"}]
         self.assertEqual(self.api("POST", "cases/%d/turn" % cid).status_code, 204)
         for call in remote.call_args_list:
@@ -914,7 +920,7 @@ class ServiceTests(unittest.TestCase):
     def test_continue_after_reasoning_only(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
-            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,3)",
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,4)",
                              (1, str(self.run), "ses_demo", "original evidence")).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
         path = "cases/%d" % cid
@@ -937,7 +943,7 @@ class ServiceTests(unittest.TestCase):
     def test_abort_between_continuations(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
-            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,3)",
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,4)",
                              (1, str(self.run), "ses_demo", "evidence")).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
         path = "cases/%d" % cid

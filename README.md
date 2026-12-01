@@ -77,6 +77,8 @@ make run
 4. 每案有獨立 OpenCode session。首次查案、使用者追問和管理員接手時，後端都指定 `investigate-web` agent。部署時須讓 OpenCode 從使用者提供的 run root 也能載入這個 agent。管理員可在程式索引選填 OpenCode Skills。新案件會將索引中的程式路徑傳給 agent，並允許 `read`、`glob`、`grep` 存取程式所在目錄及子目錄。管理員儲存索引時，也會記錄 symlink 解析後的程式目錄。若舊索引的 symlink 指向另一個目錄，或部署目標更換目錄，請重新儲存索引並開新案。另依所選 Skill 授權其名稱與附檔目錄。Skill 名稱沿用開案時的設定，Shell 查案指令依下方規則逐次授權。部署時使用專用且受限的 OpenCode 作業系統帳號，限制可讀取的部署資料範圍。升級前建立的 session 仍使用原快照目錄；要調查 run root 請重新開案。模型和 provider 憑證由 OpenCode 自己管理。每個有圖片的回合會先把原圖寫入該案子目錄下的 `attachments/message-<訊息編號>.png` 或 `.jpg`，再傳送文字路徑請 agent 用 `read` 開啟。聊天室預覽沿用 SQLite 中的附件。圖片辨識仍取決於工具與模型的影像能力。
 5. 瀏覽器先儲存使用者訊息，再等待該回合回覆。服務使用本機檔案鎖避免同案並行送出。等待 OpenCode 調查回覆沒有應用程式時限。案件擁有者或管理員可以點「終止查案」中止該次回合，再於同案繼續提問。代理層的連線逾時需另行設定。案件及附件保存在部署環境。此版以單機部署為目標。
 
+查案使用 OpenCode 的 read、grep、glob 查閱工作目錄以外的資料時會自動放行。讀取範圍依執行 OpenCode serve 的 Linux 帳號權限；檔案寫入工具維持拒絕，Bash 仍依案件規則審核。既有案件在下一個查案回合更新。
+
 所有案件都能使用 RHEL 8.10 的檔案查詢指令。在每個 OpenCode v1 serve 帳號的設定目錄安裝來自 `ObsidianDrake/opencode_config` 的 `plugins/case-shell.js` 至 `plugins/case-shell.js`，並重新載入 serve。轉接檔利用 `tool.execute.before` 處理有回合標記的 investigate-web 查詢。模型可直接使用一般 tcsh 語法，網站以正規表示式解析指令、參數及管線，逐次核准，再由案件專用執行器使用固定工具和參數執行。未載入轉接檔的站點仍可使用回合前綴。直接比對兩份部署程式或 QC 輸出時使用 `diff -u old.pl new.pl` 或 `cmp -s old.pl new.pl`，結束碼 1 表示有差異。也支援 `cat`、`head`、`tail`、`grep`（`-F` 搜尋固定字串）、`wc` 與 `sha256sum`。支援多檔 grep、wc，及 diff -ru 遞迴比對兩個目錄。目錄比對合計上限 2048 個項目與 64 MiB，遇到無法安全讀取的項目會停止。相對路徑以本次 workdir 為準（預設為案件 session 目錄），跨目錄比對可使用本案快照及登錄程式目錄下的絕對路徑。
 
 已載入外掛的站點可將已支援的唯讀 Git 子命令、檔案查詢工具與管線搭配使用，例如 `git log --grep fix --pretty='format:%h | %s' --date=iso-strict` 或 `grep -En -A 3 'error|failed' job.log | tail -n 20`。執行器讓工具解析查詢選項。原有查詢可直接執行；需要額外選項的查詢在唯讀環境執行，僅掛入本案快照或經檢查的輸入檔案。每台實際執行 OpenCode serve 的 Linux 主機需提供 `/usr/bin/bwrap`（bubblewrap）、`/usr/bin/ldd`、`libseccomp.so.2`，並允許服務帳號建立 user namespace。缺少隔離支援時會回報執行錯誤。Gitea API 仍透過原有授權管線。
@@ -85,6 +87,8 @@ make run
 檔案查詢只開啟授權目錄下的非隱藏一般檔案，符號連結的實體目標也須在授權範圍內。每個輸入上限 32 MiB，輸出超過 256 KiB 會標示截短。檔案交給固定系統工具處理，允許用 head、grep 或 sed -n 起訖行p 篩選輸出，以及 cd 到本案 source 後執行 Git。站點工作程序與 OpenCode 使用同一個私有家目錄，執行主機需提供系統 Python 3 或 RHEL 8 的 platform-python。回合結束後服務清理查詢用的暫存目錄。
 
 在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手先載入 Skill 與所需參考檔，再使用 Bash 管線從 **該站點執行 OpenCode serve 的帳號**讀取 `~/.gitea_token`，經標準輸入交給 curl。JSON 與 HTTP 狀態直接回到同一個工具呼叫。憑證檔須為單行 token，該帳號需有目標 repo 的讀取權限。
+
+查設計依據時，先從目標行的變更 commit message 找到 PR，讀取 PR 本文後再查明確引用的 issue 和留言。缺少引用時回報證據缺口。
 
 網站核對案件、回合、完整指令與 API 路徑後自動回覆 `once`。查指定或直接引用的 issue 時，可讀取同一 Gitea 站台任一個服務帳號有權存取的 repository 的 issue 本文與留言，不需在程式索引登錄需求單所在的 repo。此權限使用站點服務帳號的 token，可能取得登入者個人帳號無權讀取的 private issue；請依查案服務的使用範圍配置 token。PR 本文與 PR commit 清單限建案時的程式碼 repository。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
 

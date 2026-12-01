@@ -67,7 +67,7 @@ class AgentCurlTests(unittest.TestCase):
         active = dict(lock=threading.Lock(), stopped=threading.Event(), sending=True, message_id="msg_user")
         request = dict(id="per_1", sessionID="ses_case", permission="bash",
                        tool=dict(messageID="msg_agent", callID="call_1"))
-        for endpoint, expected in (("issues/9", "once"), ("pulls/9", "once"),
+        for endpoint, expected in (("issues/9", "once"), ("pulls/9", "once"), ("issues?state=all&limit=50", "reject"),
                                    ("pulls/9/commits?page=1&limit=50", "once"), ("issues/0", "reject"),
                                    ("../other/issues/9", "reject"), ("issues/9?token=1", "reject")):
             command = CURL_COMMAND.replace("URL", gitea.prefix + endpoint)
