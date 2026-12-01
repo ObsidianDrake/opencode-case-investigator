@@ -41,7 +41,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src" -w /src \
             -v "$RUNNER_TEMP/cpython.tar.gz:/tmp/cpython.tar.gz:ro" \
             almalinux:8.10 bash -euc '
-              dnf -y install git make binutils tar gzip
+              dnf -y install git make binutils tar gzip tcsh diffutils
               tar xzf /tmp/cpython.tar.gz -C /opt
               export LD_LIBRARY_PATH=/opt/python/lib
               make PYTHON=/opt/python/bin/python3.9 test-backend package-backend

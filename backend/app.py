@@ -25,9 +25,10 @@ from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
 from settings import internal_email, load_settings
-from evidence import REPOSITORY, WorkspaceError, history_workspace, inspect_program, run_evidence, write_image
+from evidence import REPOSITORY, WorkspaceError, file_query_workspace, history_workspace, inspect_program, run_evidence, write_image
 from git_queries import GitQueries
-from gitea_agent import GiteaQuery
+from gitea_agent import CaseQueries
+from file_queries import ASK_RULE
 from site_workspace import configured_sites, prepare_on_site, ssh_call
 
 logger = logging.getLogger(__name__)
@@ -193,7 +194,7 @@ def create_app(cfg=None):
                 db.execute("ALTER TABLE programs ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'")
             if "native_gitea" not in existing:
                 db.execute("ALTER TABLE cases ADD COLUMN native_gitea INTEGER NOT NULL DEFAULT 0")
-            for column in ("custom_title", "custom_subtitle", "skills", "gitea_repo"):
+            for column in ("custom_title", "custom_subtitle", "skills", "gitea_repo", "query_dirs"):
                 if column not in existing:
                     db.execute(f"ALTER TABLE cases ADD COLUMN {column} TEXT")
 
@@ -415,6 +416,14 @@ def create_app(cfg=None):
                 continue
             rules.append({"permission": "external_directory", "pattern": str(path / "*"), "action": "allow"})
         rules.extend(skill_permissions(names, folder, site, repo))
+        rules.extend(shell_query_rules(repo))
+        return rules
+
+    def shell_query_rules(repo):
+        rules = [ASK_RULE]
+        if repo:
+            for command in ("git", "/usr/bin/git"):
+                rules.append({"permission": "bash", "pattern": command + " *", "action": "ask"})
         return rules
 
     def skill_permissions(names, folder, site, repo):
@@ -440,7 +449,7 @@ def create_app(cfg=None):
         if "gitea-api" in names:
             rules.append({"permission": "read", "pattern": "*.gitea_token", "action": "deny"})
             if repo:
-                for tool in ("/usr/bin/awk", "/usr/bin/curl", "git", "/usr/bin/git"):
+                for tool in ("/usr/bin/awk", "/usr/bin/curl"):
                     rules.append({"permission": "bash", "pattern": tool + " *", "action": "ask"})
         return rules
 
@@ -666,8 +675,8 @@ def create_app(cfg=None):
             sid = opencode("OpenCode create session", "/session?" + urlencode({"directory":str(folder)}), {"permission": permissions}, site=site)["id"]
             g.case_stage = "save_case"
             with db():
-                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,2)",
-                    (g.user["id"],g.user["login"],program,str(folder),body[:120],revision,sid,evidence,str(workspace),str(folder),mapping["skills"],site,mapping["repo"])).lastrowid
+                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,query_dirs,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,3)",
+                    (g.user["id"],g.user["login"],program,str(folder),body[:120],revision,sid,evidence,str(workspace),str(folder),mapping["skills"],site,mapping["repo"],json.dumps(program_dirs))).lastrowid
                 db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",(cid,g.user["login"],body,image))
         logger.info("Case created case=%d program=%s", cid, program)
         return detail(cid), 201
@@ -794,36 +803,65 @@ def create_app(cfg=None):
             db().execute("DELETE FROM cases WHERE id=?", (cid,))
         return "", 204
 
-    def prepare_case_gitea(row, skills):
-        if "gitea-api" not in skills:
-            return None
+    def prepare_case_queries(row, skills):
         repo = row["gitea_repo"]
         try:
-            query = GiteaQuery(base, repo) if repo else None
-            if query:
+            query = CaseQueries(base, repo if "gitea-api" in skills and repo else None)
+            if query.allowed:
                 query.pending(opencode, row)
         except ValueError as error:
             abort(502, str(error))
-        if row["native_gitea"] < 2:
-            # Repair the saved session in place. Keep its original directory grants.
-            directory = row["session_directory"] or row["workspace"]
+        directory = row["session_directory"] or row["workspace"]
+        program_dirs = json.loads(row["query_dirs"] or "[]")
+        if row["native_gitea"] < 3:
             path = "/session/" + quote(row["sid"], safe="") + "?" + urlencode({"directory": directory})
             options = dict(timeout=10, site=row["site"])
             info = opencode("OpenCode read saved session permissions", path, **options)
             rules = info.get("permission") if isinstance(info, dict) else None
             if not isinstance(rules, list) or not rules or rules[0] != {"permission": "*", "pattern": "*", "action": "deny"}:
-                abort(409, "無法確認既有案件的權限，請重新建案。")
-            grants = skill_permissions(["gitea-api"], directory, row["site"], repo)
+                if "gitea-api" in skills:
+                    abort(409, "無法確認既有案件的權限，請重新建案。")
+                logger.warning("File queries unavailable for legacy case=%d: unknown permission rules", row["id"])
+                return query
+            # Recover program roots only where the original session and current index agree.
+            patterns = {r.get("pattern") for r in rules if r.get("permission") == "external_directory"
+                        and r.get("action") == "allow"}
+            mapping = db().execute("SELECT program_path,program_dirs,ssh_program_dirs FROM programs WHERE name=?",
+                                   (row["program"],)).fetchone()
+            if mapping:
+                candidates = json.loads(mapping["program_dirs"] or "[]")
+                if "target" in site_config(row["site"]):
+                    candidates = json.loads(mapping["ssh_program_dirs"] or "{}").get(row["site"], [])
+                candidates.append(str(Path(mapping["program_path"]).parent))
+                program_dirs = [p for p in candidates if str(Path(p) / "*") in patterns]
+            grants = shell_query_rules(repo)
+            if row["native_gitea"] < 2 and "gitea-api" in skills:
+                grants += skill_permissions(["gitea-api"], directory, row["site"], repo)
             rules = [rule for rule in rules if rule not in grants] + grants
-            updated = opencode("OpenCode restore case skill permissions", path, {"permission": rules}, method="PATCH", **options)
+            updated = opencode("OpenCode restore case permissions", path, {"permission": rules}, method="PATCH", **options)
             if not isinstance(updated, dict) or updated.get("permission") != rules:
                 abort(502, "OpenCode 未確認更新本案權限，請確認 serve 支援更新 session 權限，或重新建案。")
             with db():
-                db().execute("UPDATE cases SET native_gitea=2 WHERE id=?", (row["id"],))
-        if query:
-            key = uuid.uuid4().hex
-            config = site_config(row["site"])
+                db().execute("UPDATE cases SET native_gitea=3,query_dirs=? WHERE id=?", (json.dumps(program_dirs), row["id"]))
+        config = site_config(row["site"])
+        key = uuid.uuid4().hex
+        roots = [directory, row["workspace"]] + program_dirs
+        roots = list(dict.fromkeys(p for p in roots if p and Path(p).is_absolute() and p != "/"
+                                   and ".." not in Path(p).parts and not any(c in p for c in "*?[]\\")))
 
+        def manage_files(scope=None):
+            args = dict(key=key)
+            if scope is not None:
+                args.update(scope=scope, source=Path(__file__).with_name("file_queries.py").read_text(encoding="utf-8"),
+                            modules={name: Path(__file__).with_name(name).read_text(encoding="utf-8")
+                                     for name in ("git_queries.py", "shell_queries.py")})
+            if "target" in config:
+                return ssh_call(config, "file_query_workspace", **args)
+            return file_query_workspace(**args)
+
+        query.configure_files(key, dict(directory=directory, roots=roots, history=key if repo else None,
+                                        source=str(Path(row["workspace"]) / "source")), manage_files)
+        if repo:
             def manage_history(**args):
                 if "target" in config:
                     return ssh_call(config, "history_workspace", key=key, **args)
@@ -835,7 +873,7 @@ def create_app(cfg=None):
             query.git = GitQueries(key, prepare_history, manage_history)
         return query
 
-    def monitor_gitea(query, row, active, done):
+    def monitor_queries(query, row, active, done):
         while not done.wait(1):
             with active["lock"]:
                 if active["stopped"].is_set():
@@ -845,13 +883,13 @@ def create_app(cfg=None):
                 try:
                     query.respond(opencode, row, message_id, active)
                 except (ServiceUnavailable, ValueError) as error:
-                    logger.warning("Gitea permission check case=%d failed: %s", row["id"], error)
+                    logger.warning("Case permission check case=%d failed: %s", row["id"], error)
 
     @route("/api/cases/<int:cid>/turn",methods=["POST"])
     def turn(cid):
         with locked_case(cid) as row:
             skills = json.loads(row["skills"] or "[]")
-            gitea = prepare_case_gitea(row, skills)
+            queries = prepare_case_queries(row, skills)
             if request.form.get("text"):
                 last = db().execute("SELECT author FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
                 if last["author"] != "@agent":
@@ -876,9 +914,8 @@ def create_app(cfg=None):
             payload = dict(agent="investigate-web", system=SYSTEM, parts=parts)
             if skills:
                 payload["system"] += "請先使用 skill 工具載入本案指定的 Skills，並依需要讀取其參考檔：" + "、".join(skills) + "。"
-            if gitea:
-                payload["system"] += gitea.prompt()
-            elif "gitea-api" in skills:
+            payload["system"] += queries.prompt()
+            if "gitea-api" in skills and not queries.allowed:
                 payload["system"] += "本案沒有建案時記錄的授權 repository，請依現有資料回答。"
             model_name = current_model()
             if model_name:
@@ -894,8 +931,8 @@ def create_app(cfg=None):
             monitor = None
             monitor_done = threading.Event()
             try:
-                if gitea:
-                    monitor = threading.Thread(target=monitor_gitea, args=(gitea, row, active, monitor_done), daemon=True)
+                if queries.file_prefix or queries.allowed:
+                    monitor = threading.Thread(target=monitor_queries, args=(queries, row, active, monitor_done), daemon=True)
                     monitor.start()
                 while True:
                     with active["lock"]:
@@ -960,9 +997,14 @@ def create_app(cfg=None):
                 with turns_lock:
                     del active_turns[cid]
                 turn_slots.release()
-                if gitea and gitea.git.ready:
+                if queries.files_ready:
                     try:
-                        gitea.git.cleanup()
+                        queries.manage_files()
+                    except (HTTPException, WorkspaceError, OSError):
+                        logger.warning("File query cleanup failed case=%d", cid)
+                if queries.git and queries.git.ready:
+                    try:
+                        queries.git.cleanup()
                     except (HTTPException, WorkspaceError, OSError):
                         logger.warning("Git history cleanup failed case=%d", cid)
             logger.info("OpenCode reply saved case=%d", cid)

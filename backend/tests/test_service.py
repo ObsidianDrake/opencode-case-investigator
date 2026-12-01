@@ -2,6 +2,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import sys
 import re
 import sqlite3
@@ -17,6 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 from werkzeug.exceptions import ServiceUnavailable
 
 from app import create_app
+from file_queries import ASK_RULE
 from evidence import prepare, write_image
 from site_workspace import configured_sites, ssh_call
 
@@ -522,10 +524,51 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(rules, [{"permission": "*", "pattern": "*", "action": "deny"}] + [
             {"permission": key, "pattern": pattern, "action": "allow"} for key, pattern in
             [("read", "*"), ("grep", "*"), ("glob", "*"), ("external_directory", str(self.program_file.parent / "*")), ("skill", "sample"),
-             ("external_directory", "/srv/skills/sample/*")]])
+             ("external_directory", "/srv/skills/sample/*")]] + [ASK_RULE] + [dict(permission="bash", pattern=cmd + " *", action="ask") for cmd in ("git", "/usr/bin/git")])
         remote.side_effect = [{"parts": [{"type": "text", "text": "OK"}]}, {"title": "OK"}]
         self.assertEqual(self.api("POST", "cases/%s/turn" % created.json["id"]).status_code, 204)
         self.assertIn("sample", remote.call_args_list[-2].args[2]["system"])
+
+    @unittest.skipUnless(shutil.which("tcsh"), "tcsh is required for shell integration")
+    @patch("app.remote")
+    def test_case_without_skill_approves_tcsh_diff(self, remote):
+        self.user(admin=True)
+        self.assertEqual(self.api("POST", "programs", json=dict(name="demo", program_path=str(self.program_file))).status_code, 204)
+        self.user()
+        remote.return_value = {"id": "ses_files"}
+        case = self.api("POST", "cases", data=dict(program="demo", folder=str(self.run), text="比較部署程式"))
+        self.assertEqual(case.status_code, 201)
+        rules = remote.call_args.args[2]["permission"]
+        self.assertEqual([r for r in rules if r["permission"] == "bash"], [ASK_RULE])
+        (self.run / "new version.py").write_text("print(2)\n")
+        response = threading.Event()
+        message = {}
+        command = ""
+        def upstream(operation, url, data, headers, **kwargs):
+            nonlocal command
+            if "/permission?" in url:
+                return [dict(sessionID="ses_files", id="p", permission="bash", tool=dict(messageID="assistant", callID="c"))]
+            if "/message/assistant?" in url:
+                return message
+            if "/permission/p/reply?" in url:
+                self.assertEqual(data, {"reply": "once"})
+                response.set()
+                return True
+            if "/message?" in url:
+                prefix = next(line for line in data["system"].splitlines() if line.startswith("/usr/bin/env "))
+                command = prefix + "diff -u " + str(self.program_file) + " 'new version.py'"
+                message.update(info={"parentID": data["messageID"]}, parts=[dict(tool="bash", callID="c",
+                               state={"input": dict(command=command, workdir=str(self.run))})])
+                self.assertTrue(response.wait(6))
+                actual = subprocess.run(["tcsh", "-fc", command], cwd=self.run, text=True, capture_output=True)
+                self.assertEqual(actual.returncode, 1, actual.stderr)
+                self.assertIn("+print(2)", actual.stdout)
+                return {"parts": [{"type": "text", "text": actual.stdout}]}
+            return {"title": "已完成比對"}
+        remote.side_effect = upstream
+        with patch.dict(os.environ, HOME=str(self.root)):
+            self.assertEqual(self.api("POST", "cases/%d/turn" % case.json["id"]).status_code, 204)
+        self.assertFalse(list(self.root.glob(".case-investigator-read-*")))
 
     @patch("evidence.source_context", return_value=("revision", "source"))
     @patch("app.remote")
@@ -541,7 +584,7 @@ class ServiceTests(unittest.TestCase):
         created = self.api("POST", "cases", data=dict(text="查證 issue 7", program="demo", folder=str(self.run)))
         self.assertEqual(created.status_code, 201)
         rules = remote.call_args.args[2]["permission"]
-        self.assertEqual([r["action"] for r in rules if r["permission"] == "bash"], ["ask", "ask", "ask", "ask"])
+        self.assertEqual([r["action"] for r in rules if r["permission"] == "bash"], ["ask"] * 5)
         self.assertIn(dict(permission="skill", pattern="gitea-api", action="allow"), rules)
         self.assertIn(dict(permission="external_directory", pattern="/srv/skills/gitea-api/*", action="allow"), rules)
         path = "cases/%d/turn" % created.json["id"]
@@ -602,7 +645,7 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(cleanup.args, prepare.args)
             self.assertEqual(cleanup.kwargs, {})
         with sqlite3.connect(self.root / "state/cases.sqlite") as db:
-            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (2, "samples/demo"))
+            self.assertEqual(db.execute("SELECT native_gitea,gitea_repo FROM cases").fetchone(), (3, "samples/demo"))
 
     @patch("app.remote")
     def test_image_only_intake(self, remote):
@@ -860,7 +903,9 @@ class ServiceTests(unittest.TestCase):
             cid = db.execute("INSERT INTO cases(owner,folder,workspace,sid,evidence) VALUES(?,?,?,?,?)",
                              (1, str(self.run), str(snapshot), "old", "legacy")).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "retry"))
-        remote.side_effect = [{"parts": [{"type": "text", "text": "ok"}]}, {"title": "old case"}]
+        original = [dict(permission="*", pattern="*", action="deny")]
+        remote.side_effect = [{"permission": original}, {"permission": original + [ASK_RULE]},
+                              {"parts": [{"type": "text", "text": "ok"}]}, {"title": "old case"}]
         self.assertEqual(self.api("POST", "cases/%d/turn" % cid).status_code, 204)
         for call in remote.call_args_list:
             self.assertEqual(parse_qs(urlsplit(call.args[1]).query)["directory"], [str(snapshot)])
@@ -869,16 +914,17 @@ class ServiceTests(unittest.TestCase):
     def test_continue_after_reasoning_only(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
-            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence) VALUES(?,?,?,?)",
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,3)",
                              (1, str(self.run), "ses_demo", "original evidence")).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
         path = "cases/%d" % cid
-        remote.side_effect = [{"parts": [{"type": "reasoning", "text": "checking"}]},
+        responses = iter([{"parts": [{"type": "reasoning", "text": "checking"}]},
                               {"info": {"finish": "tool-calls"}, "parts": [{"type": "text", "text": "checking logs"}]},
                               {"info": {"finish": "length"}, "parts": [{"type": "text", "text": "partial"}]},
-                              {"parts": [{"type": "text", "text": "answer"}]}, {"title": "demo"}]
+                              {"parts": [{"type": "text", "text": "answer"}]}, {"title": "demo"}])
+        remote.side_effect = lambda operation, *args, **kwargs: [] if "pending permissions" in operation else next(responses)
         self.assertEqual(self.api("POST", path + "/turn").status_code, 204)
-        sends = [call.args for call in remote.call_args_list[:4]]
+        sends = [call.args for call in remote.call_args_list if "send message" in call.args[0]]
         self.assertEqual(len({call[2]["messageID"] for call in sends}), 4)
         self.assertIn("original evidence", sends[0][2]["parts"][0]["text"])
         for call in sends[1:]:
@@ -891,7 +937,7 @@ class ServiceTests(unittest.TestCase):
     def test_abort_between_continuations(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
-            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence) VALUES(?,?,?,?)",
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid,evidence,native_gitea) VALUES(?,?,?,?,3)",
                              (1, str(self.run), "ses_demo", "evidence")).lastrowid
             db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)", (cid, "alice", "question"))
         path = "cases/%d" % cid

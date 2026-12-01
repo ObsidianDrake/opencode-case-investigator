@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import Mock
 
-from gitea_agent import CURL_COMMAND, GiteaQuery
+from gitea_agent import CURL_COMMAND, CaseQueries
 
 
 class AgentCurlTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class AgentCurlTests(unittest.TestCase):
             cleanup.callback(worker.join)
             cleanup.callback(server.shutdown)
             base = "http://127.0.0.1:%d/gitea" % server.server_port
-            gitea = GiteaQuery(base, "Team/Demo")
+            gitea = CaseQueries(base, "Team/Demo")
             path = "issues/7/comments?page=2&limit=50"
             command = CURL_COMMAND.replace("URL", base + "/api/v1/repos/team/requests/" + path)
             self.assertTrue(gitea.allowed.fullmatch(command))
@@ -48,7 +48,7 @@ class AgentCurlTests(unittest.TestCase):
 
     def test_cross_repo_permissions(self):
         base = "https://code.example/gitea"
-        query = GiteaQuery(base, "Team/Demo")
+        query = CaseQueries(base, "Team/Demo")
         command = CURL_COMMAND.replace("URL", "https://other.example/gitea/api/v1/repos/team/demo/issues/5")
         self.assertIsNone(query.allowed.fullmatch(command))
         for path, allowed in (("Team/Demo/pulls/12", True), ("team/requests/issues/5", True),
@@ -62,7 +62,7 @@ class AgentCurlTests(unittest.TestCase):
                 self.assertEqual(bool(query.allowed.fullmatch(command)), allowed)
 
     def test_approval_uses_full_command_session_turn_and_tool_input(self):
-        gitea = GiteaQuery("https://code.example/gitea", "team/demo")
+        gitea = CaseQueries("https://code.example/gitea", "team/demo")
         row = dict(sid="ses_case", site="remote", session_directory="/run", workspace="/fallback")
         active = dict(lock=threading.Lock(), stopped=threading.Event(), sending=True, message_id="msg_user")
         request = dict(id="per_1", sessionID="ses_case", permission="bash",
