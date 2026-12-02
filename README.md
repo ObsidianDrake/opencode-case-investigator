@@ -87,11 +87,11 @@ make run
 
 檔案查詢只開啟授權目錄下的非隱藏一般檔案，符號連結的實體目標也須在授權範圍內。每個輸入上限 32 MiB，輸出超過 256 KiB 會標示截短。檔案交給固定系統工具處理，允許用 head、grep 或 sed -n 起訖行p 篩選輸出。站點工作程序與 OpenCode 使用同一個私有家目錄，執行主機需提供系統 Python 3 或 RHEL 8 的 platform-python。回合結束後服務清理查詢用的暫存目錄。
 
-在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手先載入 Skill 與所需參考檔，再使用 Bash 管線從 **該站點執行 OpenCode serve 的帳號**讀取 `~/.gitea_token`，經標準輸入交給 curl。JSON 與 HTTP 狀態直接回到同一個工具呼叫。憑證檔須為單行 token，該帳號需有目標 repo 的讀取權限。
+在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手載入 Skill 後，直接用一次 `/usr/bin/curl` 執行 GET，讀取 JSON 與 HTTP 狀態。在各站啟動 `opencode serve` 前設定該程序的 `GITEA_TOKEN`；若由 LSF 啟動，須將變數帶到執行節點。啟動環境變更後需重啟 serve。webservice 傳給 agent 的指令只含變數名稱，tcsh 在站點展開認證 header，適用 curl 7.61.1。展開的值會出現在 curl 的程序參數中，同一 serve 的子程序也可能繼承該變數。
 
 查設計依據時，先從目標行的變更 commit message 找到 PR，讀取 PR 本文後再查明確引用的 issue 和留言。缺少引用時回報證據缺口。
 
-上述管線中讀取 token 的 `/usr/bin/awk` 會觸發審核。網站核對案件、回合、完整指令與 API 路徑後自動回覆 `once`。查指定或直接引用的 issue 時，可讀取同一 Gitea 站台任一個服務帳號有權存取的 repository 的 issue 本文與留言，不需在程式索引登錄需求單所在的 repo。此權限使用站點服務帳號的 token，可能取得登入者個人帳號無權讀取的 private issue；請依查案服務的使用範圍配置 token。PR 本文與 PR commit 清單限建案時的程式碼 repository。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
+查指定或直接引用的 issue 時，可讀取同一 Gitea 站台任一個服務帳號有權存取的 repository 的 issue 本文與留言，不需在程式索引登錄需求單所在的 repo。此權限使用站點服務帳號的 token，可能取得登入者個人帳號無權讀取的 private issue；請依查案服務的使用範圍配置 token。PR 本文與 PR commit 清單限建案時的程式碼 repository。後續修改程式索引只影響新案。先前勾過 Skill 的案件會在下一次查案時更新原 session 權限；若建案時尚未記錄 repository，需新開案件才能啟用查詢。
 
 有登錄 repository 的新案件會在案件的 `source/` checkout 保存建案版本及深度 50 的歷史。agent 可將 bash workdir 設為該目錄，直接使用 `git blame -L 40,45 HEAD -- src/demo.pl` 或 `git log -L 40,45:src/demo.pl HEAD` 追查指定行。舊案的淺層 checkout 若缺少歷史，可依回合提示執行 `prepare-history`，再以前述 Git 指令查詢傳回的目錄。該歷史目錄固定於建案 SHA，於回合結束時清除。
 
