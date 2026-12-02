@@ -46,12 +46,12 @@ class CaseQueries:
             file_prompt = ("\nCASE_FILE_QUERY_TURN=" + self.turn_key + "\n請直接用一般 tcsh 指令查案，例如 diff -ru old new | head -n 100。"
                            "若站點尚未安裝指令轉接檔，才使用以下前綴：\n"
                            + self.file_prefix + "\n例如 diff -u old.pl new.pl、cmp -s old.pl new.pl、"
-                           "grep -n '關鍵字' job.log、head -n 40 job.log、tail -n 50 job.log、cat -n demo.pl、"
+                           "file -L -- demo.pl、find . -maxdepth 3 -type f -name '*.pl'、grep -n '關鍵字' job.log、多個關鍵字可用 grep -En 'error|failed' job.log、head -n 40 job.log、tail -n 50 job.log、cat -n demo.pl、"
                            "wc -l job.log、sha256sum demo.pl。預設 workdir 為 " + self.file_scope["directory"]
                            + "，也可指定本案 source 為 workdir。相對路徑以 workdir 為準。跨目錄比對可用絕對路徑，"
                            "含空白的路徑加引號。每次執行一條，不需要 cd。diff 或 cmp 結束碼 1 表示有差異。"
                            "\n完整比對範例（請代入實際的檔案路徑）：\n" + self.file_prefix + "diff -u old.pl new.pl")
-        git_prompt = ("\n所有案件都可以直接執行 git、/usr/bin/git 和 /usr/bin/curl。查案只讀取資料；"
+        git_prompt = ("\n查詢作業系統版本可直接執行 lsb_release -a，若未安裝可用 read 查閱 /etc/os-release。所有案件都可以直接執行 git、/usr/bin/git 和 /usr/bin/curl。查案只讀取資料；"
                       "直接把 repository 目錄設為 bash workdir，或用 git -C 指定。")
         if self.git:
             git_prompt += ("本案 Git 工作目錄為 " + self.file_scope["source"]
@@ -120,10 +120,10 @@ class CaseQueries:
                     self.git.ensure_ready()
                 else:
                     try:
-                        _, _, paths = shell_arguments(command[len(self.file_prefix):])
+                        name, _, paths = shell_arguments(command[len(self.file_prefix):])
                         scope = self.file_scope if cwd in (None, ".") else dict(self.file_scope, directory=cwd)
                         for path in paths:
-                            scoped_path(path, scope)
+                            scoped_path(path, scope, allow_root=name in ("file", "find"), command=name)
                     except ValueError:
                         return False
                 if not self.files_ready:
