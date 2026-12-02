@@ -83,6 +83,8 @@ make run
 
 所有案件的 OpenCode session 都直接允許 `git`、`/usr/bin/git` 和 `/usr/bin/curl`，無須勾選 Skill 或登錄 repository。Git 子命令、Git 選項、curl 目的地與 HTTP 方法均由工具處理。agent 查案時須遵守唯讀指示，這三種命令本身具有服務帳號可用的讀寫及網路能力。複合指令中的其他命令各自適用對應的權限。部署新版 webservice 後，既有案件會在下一個回合更新 session 權限。
 
+可用 `file -- program` 辨識檔案類型，`file -L -- program` 會核對連結目標位於案件可查閱的目錄。`find . -maxdepth 3 -type f -name '*.pl'` 支援依名稱、類型及深度搜尋，會略過隱藏項目，不跟隨符號連結、不跨檔案系統，搜尋限時 15 秒。若要查站點如何初始化程式環境，可對案件目錄外明確指定的非隱藏 `cshrc` 或 `cshrc.<名稱>` 一般檔案執行 `grep -En 'setenv PATH|source ' /path/to/cshrc.demo | head -n 50`。查詢發行版可直接執行 `lsb_release -a` 或 `/usr/bin/lsb_release -rs`。
+
 檔案查詢外掛支援 `grep -En -A 3 'error|failed' job.log | tail -n 20` 等管線。需要額外查詢選項時，執行器將輸入檔案掛入唯讀環境；站點需提供 `/usr/bin/bwrap`、`/usr/bin/ldd`、`libseccomp.so.2`，並允許服務帳號建立 user namespace。更新各站點的 `plugins/case-shell.js` 並重啟 OpenCode serve，以支援新回合標記 `CASE_FILE_QUERY_TURN`。
 
 檔案查詢只開啟授權目錄下的非隱藏一般檔案，符號連結的實體目標也須在授權範圍內。每個輸入上限 32 MiB，輸出超過 256 KiB 會標示截短。檔案交給固定系統工具處理，允許用 head、grep 或 sed -n 起訖行p 篩選輸出。站點工作程序與 OpenCode 使用同一個私有家目錄，執行主機需提供系統 Python 3 或 RHEL 8 的 platform-python。回合結束後服務清理查詢用的暫存目錄。

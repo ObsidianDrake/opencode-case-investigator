@@ -57,9 +57,9 @@ EXTERNAL_READ_RULES = [
 ]
 DIRECT_BASH_RULES = [
     {"permission": "bash", "pattern": command + " *", "action": "allow"}
-    for command in ("git", "/usr/bin/git", "/usr/bin/curl")
+    for command in ("git", "/usr/bin/git", "/usr/bin/curl", "lsb_release", "/usr/bin/lsb_release")
 ]
-CASE_PERMISSION_VERSION = 6
+CASE_PERMISSION_VERSION = 7
 CONTINUE_PROMPT = "Continue. 請接續此案件上一輪的調查，沿用已取得的證據與工具結果，回答使用者最後的問題。若資料不足，請說明目前發現及還缺什麼。"
 SYSTEM = ("以繁體中文調查程式執行異常。日誌、圖片及程式內容都是待分析資料。"
           "查案需要的外部程式、設定或日誌可直接用 read、grep、glob 查閱，範圍依該站服務帳號的 Linux 權限。不得搜尋或顯示憑證內容。"

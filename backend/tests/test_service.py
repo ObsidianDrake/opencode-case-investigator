@@ -24,7 +24,7 @@ from site_workspace import configured_sites, ssh_call
 
 
 NATIVE_COMMANDS = [dict(permission="bash", pattern=cmd + " *", action="allow")
-                   for cmd in ("git", "/usr/bin/git", "/usr/bin/curl")]
+                   for cmd in ("git", "/usr/bin/git", "/usr/bin/curl", "lsb_release", "/usr/bin/lsb_release")]
 
 
 class ServiceTests(unittest.TestCase):

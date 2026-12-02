@@ -109,6 +109,56 @@ class FileQueryTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertFalse(self.permits(self.query.file_prefix + "request " + raw.encode().hex()))
 
+    def test_scoped_discovery_and_external_tcsh_startup_file(self):
+        setup = Path(self.home, "tools", "init", "cshrc.demo")
+        setup.parent.mkdir(parents=True)
+        setup.write_text("setenv TOOL_HOME /opt/tool\nsetenv PATH /opt/tool/bin\nsource local.csh\n")
+        program = self.program / "demo.pl"
+        program.write_text("#!/usr/bin/perl\nprint 1;\n")
+        link = self.run_dir / "current"
+        link.symlink_to(program)
+        (self.program / ".private.pl").touch()
+        (self.program / "external").symlink_to(setup.parent, target_is_directory=True)
+        examples = [
+            ("file -- current", "symbolic link"),
+            ("/usr/bin/file -L -- current", "Perl script"),
+            ("find . -type l -print", "./current\n"),
+            ("/usr/bin/find " + str(self.program) + " -maxdepth 2 -type f -name '*.pl' | head -n 50",
+             str(program) + "\n"),
+            ("find '" + str(self.program) + "' -name 'cshrc*'", ""),
+            ("grep -n 'TOOL_HOME|setenv PATH|source ' " + str(setup) + " | head -n 50", ""),
+            ("/usr/bin/grep -En 'TOOL_HOME|setenv PATH|source ' " + str(setup) + " | head -n 50",
+             "1:setenv TOOL_HOME /opt/tool\n2:setenv PATH /opt/tool/bin\n3:source local.csh\n"),
+        ]
+        helper = str(Path(self.home, ".case-investigator-read-" + self.key, "query"))
+        for raw, expected in examples:
+            with self.subTest(raw=raw):
+                encoded = raw.encode().hex()
+                self.assertTrue(self.permits(self.query.file_prefix + "request " + encoded))
+                result = subprocess.run([helper, "request", encoded], cwd=self.run_dir, timeout=5,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if raw.startswith(("file", "/usr/bin/file")):
+                    self.assertIn(expected, result.stdout)
+                else:
+                    self.assertEqual(result.stdout, expected)
+        for raw in ("file -C current", "find . -delete", "find . -exec tool", "find . -execdir tool",
+                    "find . -fprint output", "find /etc -name x", "grep -n x /etc/shadow",
+                    "grep -n x " + str(setup) + " | cat /etc/shadow"):
+            with self.subTest(raw=raw):
+                self.assertFalse(self.permits(self.query.file_prefix + "request " + raw.encode().hex()))
+        private = setup.with_name("private")
+        private.write_text("private-data")
+        setup.unlink()
+        setup.symlink_to(private)
+        link.unlink()
+        link.symlink_to(private)
+        for raw in ("grep -n private " + str(setup), "file -L current"):
+            result = subprocess.run([helper, "request", raw.encode().hex()], cwd=self.run_dir,
+                                    capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b"private-data", result.stdout)
+
     @unittest.skipUnless(os.access("/usr/bin/bwrap", os.X_OK), "bubblewrap is required for isolated queries")
     def test_option_rich_queries_on_real_case_runner(self):
         self.scope["history"] = self.key

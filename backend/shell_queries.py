@@ -105,7 +105,7 @@ def isolated_query(parts, scope, cwd):
             if operand.startswith("/"):
                 if name == "git":
                     raise ValueError("Git 路徑需相對於案件快照")
-                scoped_path(operand, dict(scope, directory=cwd))
+                scoped_path(operand, dict(scope, directory=cwd), allow_root=name == "grep")
         stages.append([name] + args)
     return ("isolated-git" if stages[0][0] == "git" else "isolated-file"), stages, []
 
@@ -158,7 +158,9 @@ def compile_query(command, scope, cwd):
     try:
         _, _, paths = arguments(args)
     except ValueError:
+        if name in ("file", "find"):
+            raise
         return isolated_query(parts, scope, cwd)
     for path in paths:
-        scoped_path(path, dict(scope, directory=cwd))
+        scoped_path(path, dict(scope, directory=cwd), allow_root=name in ("file", "find"), command=name)
     return "file", args, filters

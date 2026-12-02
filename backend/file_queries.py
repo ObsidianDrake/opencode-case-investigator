@@ -10,11 +10,11 @@ import tempfile
 import time
 import subprocess
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 FLAGS = {
-    "diff": "ruqbBwi", "cmp": "s", "cat": "n", "grep": "Finc",
+    "diff": "ruqbBwi", "cmp": "s", "cat": "n", "grep": "EFincvwx",
     "head": "", "tail": "", "wc": "lwcm", "sha256sum": "",
 }
 ASK_RULE = {"permission": "bash", "pattern": "/usr/bin/env *case-investigator-read-*/query*", "action": "ask"}
@@ -22,14 +22,47 @@ MAX_INPUT = 32 * 1024 * 1024
 MAX_OUTPUT = 256 * 1024
 
 
+def find_arguments(rest):
+    start = rest.pop(0) if rest and not rest[0].startswith("-") else "."
+    options = []
+    while rest:
+        flag = rest.pop(0)
+        if flag == "-print" and not rest:
+            break
+        if flag not in ("-type", "-name", "-iname", "-maxdepth") or not rest:
+            raise ValueError("find 僅支援檔名、類型、深度與列印查詢。")
+        value = rest.pop(0)
+        if ((flag == "-type" and value not in ("d", "f", "l")) or
+                (flag == "-maxdepth" and not re.fullmatch(r"[0-9]{1,4}", value))):
+            raise ValueError("find 查詢參數無效。")
+        options.extend((flag, value))
+    return "find", options, [start]
+
+
 def arguments(args, fixed_grep=True):
+    if args and args[0] == "find":
+        return find_arguments(list(args[1:]))
+    if args and args[0] == "file":
+        options = []
+        rest = list(args[1:])
+        while rest and rest[0].startswith("-"):
+            flag = rest.pop(0)
+            if flag == "--":
+                break
+            flag = {"--brief": "-b", "--dereference": "-L"}.get(flag, flag)
+            if not re.fullmatch(r"-[Lb]+", flag):
+                raise ValueError("file 僅支援辨識檔案與解析連結。")
+            options.extend(flag[1:])
+        if len(rest) != 1 or not rest[0] or rest[0] == "-":
+            raise ValueError("請指定一個要辨識的路徑。")
+        return "file", options, rest
     if not args or args[0] not in FLAGS:
         raise ValueError("此指令不在唯讀檔案查詢範圍。")
     name, rest = args[0], list(args[1:])
     long_flags = {
         "diff": {"--recursive": "-r", "--unified": "-u", "--brief": "-q",
                  "--ignore-case": "-i", "--ignore-all-space": "-w"},
-        "grep": {"--fixed-strings": "-F", "--line-number": "-n", "--ignore-case": "-i"},
+        "grep": {"--fixed-strings": "-F", "--extended-regexp": "-E", "--line-number": "-n", "--ignore-case": "-i"},
         "wc": {"--lines": "-l", "--words": "-w", "--bytes": "-c"},
     }
     options = []
@@ -53,9 +86,11 @@ def arguments(args, fixed_grep=True):
     if name == "grep":
         if len(rest) < 2:
             raise ValueError("grep 需要固定字串和一個檔案。")
-        if fixed_grep:
+        if fixed_grep and not any("E" in option for option in options):
             options.append("-F")
         options.extend(("-e", rest.pop(0)))
+        if rest[:1] == ["--"]:
+            rest.pop(0)
     count = 2 if name in ("diff", "cmp") else 1
     maximum = 16 if name in ("grep", "wc") else count
     if not count <= len(rest) <= maximum or any(not p or p == "-" for p in rest):
@@ -64,44 +99,59 @@ def arguments(args, fixed_grep=True):
 
 
 def shell_arguments(tail):
-    if len(tail) > 4096 or not re.fullmatch(r"""[\w.,:/=+@% '"-]+""", tail):
+    # Permit shell metacharacters only where tcsh treats them as quoted data.
+    if len(tail) > 4096 or not re.fullmatch(r"""(?:[\w.,:/=+@% -]|'[\w.,:/=+@% *?\[\]|-]*'|"[\w.,:/=+@% *?\[\]|-]*")+""", tail):
         raise ValueError("請使用單一指令與明確的檔名。")
-    return arguments(shlex.split(tail))
+    args = shlex.split(tail)
+    if args:
+        args[0] = re.sub(r"^/(?:usr/)?bin/", "", args[0])
+    return arguments(args)
 
 
-def scoped_path(name, scope):
+def scoped_path(name, scope, allow_root=False, command=None):
     path = Path(scope["directory"]) / name
     if ".." in path.parts or not path.is_absolute() or path.anchor != "/":
         raise ValueError("檔案路徑超出案件範圍。")
     if path.parts[1:2] in (("dev",), ("proc",), ("sys",)):
         raise ValueError("只允許一般案件檔案。")
+    # Site tcsh startup files supply evidence about the runtime environment.
+    # Authorize only the named input, including a second check on its resolved path.
+    if (command == "grep" and re.fullmatch(r"cshrc(?:\.[A-Za-z0-9_-]+)*", path.name)
+            and not any(part.startswith(".") for part in path.parts)):
+        return path
     for root in scope["roots"]:
         root = Path(root)
-        if root != Path("/") and root in path.parents:
+        if root != Path("/") and (root in path.parents or (allow_root and path == root)):
             relative = path.relative_to(root)
             if all(not part.startswith(".") for part in relative.parts):
                 return path
     raise ValueError("只允許案件範圍內的非隱藏檔案。")
 
 
-def open_input(path, stack):
+@contextmanager
+def pinned_path(path, allow_leaf_link=False):
     # Pin each path component before use, including ancestors of the granted root.
     fd = os.open("/", os.O_PATH | os.O_DIRECTORY)
     try:
-        for component in path.parts[1:]:
+        for index, component in enumerate(path.parts[1:], 1):
             child = os.open(component, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = child
-            if stat.S_ISLNK(os.fstat(fd).st_mode):
+            if stat.S_ISLNK(os.fstat(fd).st_mode) and not (allow_leaf_link and index == len(path.parts) - 1):
                 raise ValueError("請使用已授權的實體路徑。")
         if os.readlink("/proc/self/fd/%d" % fd) != str(path):
             raise ValueError("檔案路徑已變更，請重新查詢。")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def open_input(path, stack):
+    with pinned_path(path) as fd:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_INPUT:
             raise ValueError("僅支援 32 MiB 以內、無硬連結的一般檔案。")
         return stack.enter_context(open("/proc/self/fd/%d" % fd, "rb"))
-    finally:
-        os.close(fd)
 
 
 def copy_tree(path, dest, scope, budget, visible_only=False):
@@ -169,11 +219,72 @@ def execute_pipeline(cmd, filters, stdin=None, fds=(), cwd="/", stage_fds=None):
                 proc.wait()
 
 
+def find_files(path, label, options, filters):
+    # GNU find runs relative to a verified parent, with its default no-follow traversal.
+    # Keep its private starting path out of the displayed results.
+    start = "./" + path.name
+    root_pattern = re.sub(r"([\\*?\[])", r"\\\1", start)
+    display = os.fsencode(label).replace(b"\\", b"\\\\").replace(b"%", b"%%")
+    cmd = ["/usr/bin/find", "-P", start, "-xdev"]
+    predicates = []
+    for flag, value in zip(options[::2], options[1::2]):
+        (cmd if flag == "-maxdepth" else predicates).extend((flag, value))
+    cmd += ["(", "!", "-path", root_pattern, "-name", ".*", "-prune", ")", "-o"]
+    cmd += predicates + ["(", "-path", root_pattern, "-printf", display + b"\\n", "-o",
+                         "-printf", display.rstrip(b"/") + b"/%P\\n", ")"]
+
+    def deadline(signum, frame):
+        raise TimeoutError("find 查詢超過 15 秒，請縮小目錄或指定 -maxdepth。")
+
+    previous = signal.signal(signal.SIGALRM, deadline)
+    try:
+        signal.alarm(15)
+        with pinned_path(path.parent) as fd:
+            return execute_pipeline(cmd, list(filters), cwd="/proc/self/fd/%d" % fd, fds=(fd,))
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def identify_file(path, label, options, filters):
+    with pinned_path(path, allow_leaf_link="L" not in options) as fd:
+        info = os.fstat(fd)
+        if stat.S_ISLNK(info.st_mode):
+            description = b"symbolic link to " + os.fsencode(os.readlink("", dir_fd=fd)) + b"\n"
+        elif stat.S_ISDIR(info.st_mode):
+            description = b"directory\n"
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+            description = subprocess.check_output(
+                ["/usr/bin/file", "-bL", "--", "/proc/self/fd/%d" % fd], pass_fds=(fd,),
+                cwd="/", env={"LC_ALL": "C", "HOME": "/", "PATH": "/usr/bin:/bin"}, timeout=10)
+        else:
+            raise ValueError("file 僅支援一般檔案、目錄與符號連結。")
+    with tempfile.TemporaryFile() as result:
+        if "b" not in options:
+            result.write(os.fsencode(label) + b": ")
+        result.write(description)
+        result.seek(0)
+        return execute_pipeline(["/usr/bin/cat"], list(filters), stdin=result)
+
+
 def run(args, scope, filters=(), fixed_grep=True):
+    if args:
+        args = [re.sub(r"^/(?:usr/)?bin/", "", args[0])] + args[1:]
     name, options, names = arguments(args, fixed_grep)
     scope = dict(scope, directory=os.getcwd())
+    if name in ("file", "find"):
+        path = scoped_path(names[0], scope, allow_root=True)
+        if name == "file" and "L" in options:
+            actual = path.resolve(strict=True)
+        else:
+            actual = path.parent.resolve(strict=True) / path.name
+        actual = scoped_path(actual, scope, allow_root=True)
+        if name == "find":
+            return find_files(actual, names[0], options, filters)
+        return identify_file(actual, names[0], options, filters)
     with ExitStack() as stack:
-        paths = [scoped_path(scoped_path(p, scope).resolve(strict=True), scope) for p in names]
+        paths = [scoped_path(scoped_path(p, scope, command=name).resolve(strict=True), scope, command=name)
+                 for p in names]
         cmd = ["/usr/bin/" + name] + options
         if name == "diff" and any("r" in flag for flag in options) and all(p.is_dir() for p in paths):
             private = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=str(Path(__file__).parent))))
@@ -228,5 +339,5 @@ if __name__ == "__main__":
             print(Path.home() / (".case-investigator-history-" + scope["history"]))
             sys.exit(0)
         sys.exit(run(sys.argv[1:], scope))
-    except (OSError, ValueError, RuntimeError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
