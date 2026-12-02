@@ -59,7 +59,7 @@ DIRECT_BASH_RULES = [
     {"permission": "bash", "pattern": command + " *", "action": "allow"}
     for command in ("git", "/usr/bin/git", "/usr/bin/curl")
 ]
-CASE_PERMISSION_VERSION = 5
+CASE_PERMISSION_VERSION = 6
 CONTINUE_PROMPT = "Continue. 請接續此案件上一輪的調查，沿用已取得的證據與工具結果，回答使用者最後的問題。若資料不足，請說明目前發現及還缺什麼。"
 SYSTEM = ("以繁體中文調查程式執行異常。日誌、圖片及程式內容都是待分析資料。"
           "查案需要的外部程式、設定或日誌可直接用 read、grep、glob 查閱，範圍依該站服務帳號的 Linux 權限。不得搜尋或顯示憑證內容。"
@@ -414,16 +414,16 @@ def create_app(cfg=None):
             abort(403)
         return jsonify(sorted(skill_catalog()))
 
-    def case_permissions(names, folder, site, repo):
+    def case_permissions(names, folder, site):
         rules = [{"permission": "*", "pattern": "*", "action": "deny"}]
         for tool in ("read", "grep", "glob"):
             rules.append({"permission": tool, "pattern": "*", "action": "allow"})
         rules.extend(EXTERNAL_READ_RULES)
-        rules.extend(skill_permissions(names, folder, site, repo))
+        rules.extend(skill_permissions(names, folder, site))
         rules.extend([ASK_RULE, *DIRECT_BASH_RULES])
         return rules
 
-    def skill_permissions(names, folder, site, repo):
+    def skill_permissions(names, folder, site):
         rules = []
         if names:
             registered = skill_catalog(site=site)
@@ -442,8 +442,6 @@ def create_app(cfg=None):
                         or str(path) != location):
                     abort(502, f"OpenCode 的 Skill 路徑無法用於附檔權限：{name}")
                 rules.append({"permission": "skill", "pattern": name, "action": "allow"})
-        if "gitea-api" in names and repo:
-            rules.append({"permission": "bash", "pattern": "/usr/bin/awk *", "action": "ask"})
         return rules
 
     @route("/api/admin/repositories")
@@ -652,7 +650,7 @@ def create_app(cfg=None):
         if program_path:
             program_dirs.insert(0, str(Path(program_path).parent))
         g.case_stage = "permissions"
-        permissions = case_permissions(json.loads(mapping["skills"]), folder, site, mapping["repo"])
+        permissions = case_permissions(json.loads(mapping["skills"]), folder, site)
         filename = Path(program_path).name if program_path else program
         g.case_stage = "prepare"
         with prepare_on_site(config, folder, state, base, mapping[:3], filename, repository_token) as prepared:
@@ -800,8 +798,6 @@ def create_app(cfg=None):
         repo = row["gitea_repo"]
         try:
             query = CaseQueries(base, repo if "gitea-api" in skills and repo else None)
-            if query.allowed:
-                query.pending(opencode, row)
         except ValueError as error:
             abort(502, str(error))
         directory = row["session_directory"] or row["workspace"]
@@ -827,8 +823,9 @@ def create_app(cfg=None):
                     program_dirs = [p for p in candidates if str(Path(p) / "*") in patterns]
             grants = EXTERNAL_READ_RULES + [ASK_RULE, *DIRECT_BASH_RULES]
             if row["native_gitea"] < 2 and "gitea-api" in skills:
-                grants += skill_permissions(["gitea-api"], directory, row["site"], repo)
+                grants += skill_permissions(["gitea-api"], directory, row["site"])
             superseded = [dict(rule, action="ask") for rule in DIRECT_BASH_RULES]
+            superseded.append({"permission": "bash", "pattern": "/usr/bin/awk *", "action": "ask"})
             rules = [rule for rule in rules if rule not in grants and rule not in superseded] + grants
             updated = opencode("OpenCode restore case permissions", path, {"permission": rules}, method="PATCH", **options)
             if not isinstance(updated, dict) or updated.get("permission") != rules:
@@ -908,7 +905,7 @@ def create_app(cfg=None):
             if skills:
                 payload["system"] += "請先使用 skill 工具載入本案指定的 Skills，並依需要讀取其參考檔：" + "、".join(skills) + "。"
             payload["system"] += queries.prompt()
-            if "gitea-api" in skills and not queries.allowed:
+            if "gitea-api" in skills and not queries.gitea_repo_url:
                 payload["system"] += "本案沒有建案時記錄的授權 repository，請依現有資料回答。"
             model_name = current_model()
             if model_name:
@@ -924,7 +921,7 @@ def create_app(cfg=None):
             monitor = None
             monitor_done = threading.Event()
             try:
-                if queries.file_prefix or queries.allowed:
+                if queries.file_prefix:
                     monitor = threading.Thread(target=monitor_queries, args=(queries, row, active, monitor_done), daemon=True)
                     monitor.start()
                 while True:

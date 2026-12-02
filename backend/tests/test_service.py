@@ -594,7 +594,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(created.status_code, 201)
         rules = remote.call_args.args[2]["permission"]
         self.assertEqual([r for r in rules if r["permission"] == "bash"],
-                         [dict(permission="bash", pattern="/usr/bin/awk *", action="ask"), ASK_RULE] + NATIVE_COMMANDS)
+                         [ASK_RULE] + NATIVE_COMMANDS)
         self.assertIn(dict(permission="skill", pattern="gitea-api", action="allow"), rules)
         self.assertIn(dict(permission="external_directory", pattern="*", action="allow"), rules)
         path = "cases/%d/turn" % created.json["id"]
@@ -618,12 +618,13 @@ class ServiceTests(unittest.TestCase):
                 command = data["system"].splitlines()[-1].replace("issues/123", "issues/7")
                 self.assertIn("/repos/samples/demo/issues/7", command)
                 self.assertIn("同站 issue", data["system"])
-                command = command.replace("/samples/demo/", "/other/requests/")
+                self.assertTrue(command.startswith("/usr/bin/curl "))
+                self.assertIn('${GITEA_TOKEN}', command)
                 if check_history:
                     command = next(line for line in data["system"].splitlines() if line.endswith(" prepare-history"))
-                reply.update(info={"parentID": data["messageID"]}, parts=[dict(tool="bash", callID="call_1",
-                            state={"input": {"command": command}})])
-                self.assertTrue(done.wait(6))
+                    reply.update(info={"parentID": data["messageID"]}, parts=[dict(tool="bash", callID="call_1",
+                                 state={"input": {"command": command}})])
+                    self.assertTrue(done.wait(6))
                 return {"parts": [{"type": "text", "text": "已取得 issue 7"}]}
             return {"title": "done"}
         remote.side_effect = serve
@@ -632,17 +633,19 @@ class ServiceTests(unittest.TestCase):
             db.execute("UPDATE cases SET native_gitea=1")
             db.execute("UPDATE programs SET repo='samples/changed'")
         original = [r for r in rules if r["permission"] in ("*", "glob", "grep", "read") and r["pattern"] == "*"]
+        old_awk = dict(permission="bash", pattern="/usr/bin/awk *", action="ask")
         def migrate(operation, url, data, headers, **kwargs):
             if "/skill" in url:
                 return catalog
             if kwargs["method"] == "PATCH":
                 self.assertEqual(data["permission"][:len(original)], original)
+                self.assertNotIn(old_awk, data["permission"])
                 for rule in NATIVE_COMMANDS:
                     self.assertIn(rule, data["permission"])
                     self.assertNotIn(dict(rule, action="ask"), data["permission"])
                 return data
             if "read saved session" in operation:
-                return {"permission": original + [dict(rule, action="ask") for rule in NATIVE_COMMANDS]}
+                return {"permission": original + [old_awk] + [dict(rule, action="ask") for rule in NATIVE_COMMANDS]}
             return serve(operation, url, data, headers, **kwargs)
         check_history = True
         remote.side_effect = migrate
