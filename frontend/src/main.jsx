@@ -5,6 +5,7 @@ import MessageForm, { draftKeyFor, readDraft } from './MessageForm';
 import QuoteSelection from './QuoteSelection';
 import { flushSync } from 'react-dom';
 import ProgramIndex from './ProgramIndex';
+import SkillBrowser from './SkillBrowser';
 import scarecrow from '../assets/scarecrow.png';
 import hoppingScarecrow from '../assets/scarecrow-hop.gif';
 import '../assets/style.css';
@@ -247,6 +248,7 @@ function App() {
   const [model, setModel] = useState('');
   const [models, setModels] = useState([]);
   const [choice, setChoice] = useState('');
+  const [settingsSection, setSettingsSection] = useState('model');
   const [catalogStatus, setCatalogStatus] = useState('');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -564,6 +566,11 @@ function App() {
       </aside><article>
         {view === 'model' && user.admin && <section>
           <Hero label="管理員" title="OpenCode 設定" />
+          <div className="settings-sections" role="group" aria-label="OpenCode 設定分類">
+            <button type="button" aria-pressed={settingsSection === 'model'} onClick={() => setSettingsSection('model')}>模型與 Agent</button>
+            <button type="button" aria-pressed={settingsSection === 'skills'} onClick={() => setSettingsSection('skills')}>Skills</button>
+          </div>
+          {settingsSection === 'skills' ? <SkillBrowser sites={user.sites} api={api} /> : <>
           <form id="model-form" onSubmit={saveModel}>
             <p>目前模型：<strong>{model || '由 OpenCode 選擇'}</strong></p>
             <label>可用模型<select name="model" value={choice}
@@ -579,6 +586,7 @@ function App() {
             <button className="primary" disabled={busy || !choice}>儲存模型</button>
           </form>
           <InvestigationAgent sites={user.sites} />
+          </>}
         </section>}
 
         <section id="intake" hidden={view !== 'intake'}><Hero label="查案助理" title="開始新的調查" />
