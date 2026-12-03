@@ -253,6 +253,7 @@ function App() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const pendingTurns = useRef(new Set());
+  const caseListVersion = useRef(0);
   const selectedCase = useRef(null);
   const detailVersion = useRef(0);
   const [status, setStatus] = useState('');
@@ -313,9 +314,18 @@ function App() {
     async function check() {
       if (document.hidden || checking) return;
       checking = true;
+      const version = caseListVersion.current;
       try {
-        const account = await api('session-status', { cache: 'no-store' });
-        if (active && account.id !== user.id) location.reload();
+        const account = await api('session-status?include=cases', { cache: 'no-store' });
+        if (!active) return;
+        if (account.id !== user.id) { location.reload(); return; }
+        if (version !== caseListVersion.current || !Array.isArray(account.cases)) return;
+        setCases(previous => {
+          // Preserve optimistic messages and turn state while replacing the server's list.
+          const local = new Map(previous.map(item => [item.id, item]));
+          return account.cases.map(item => ({ ...local.get(item.id), ...item }));
+        });
+        setMenu(current => current && !account.cases.some(item => item.id === current.id) ? null : current);
       } catch {
         // api handles expired sessions. Retry transient network errors on the next check.
       } finally {
@@ -325,7 +335,7 @@ function App() {
     window.addEventListener('case-login-expired', expire);
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
-    const timer = setInterval(check, 60000);
+    const timer = setInterval(check, 30000);
     return () => {
       active = false;
       clearInterval(timer);
@@ -368,6 +378,7 @@ function App() {
     const version = selectedCase.current === id ? ++detailVersion.current : null;
     const data = await api('cases/' + id);
     if (selectedCase.current === id && version === detailVersion.current) setThread({ ...data, id });
+    caseListVersion.current++;
     setCases(list => list.map(c => c.id === id ? { ...c, session_title: data.session_title } : c));
     return data;
   }
@@ -434,6 +445,7 @@ function App() {
     return act(async () => {
       const created = await api('cases', { method: 'POST', body: data });
       const { id, sid, program, session_title, can_reply } = created;
+      caseListVersion.current++;
       setCases(list => [{ id, sid, program, session_title, can_manage: can_reply }, ...list]);
       setCasesOpen(false);
       setCaseUrl(created);
@@ -446,6 +458,7 @@ function App() {
   function deleteCase(id) {
     return act(async () => {
       await api('cases/' + id, { method: 'DELETE' });
+      caseListVersion.current++;
       setCases(list => list.filter(item => item.id !== id));
       if (view === 'thread' && thread?.id === id) {
         setThread(null);
@@ -521,6 +534,7 @@ function App() {
       save={(id, values) => act(async () => {
         const names = await api('cases/' + id, { method: 'PATCH',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
+        caseListVersion.current++;
         setCases(list => list.map(c => c.id === id ? { ...c, ...names } : c));
         setThread(c => c?.id === id ? { ...c, ...names } : c);
         setRenaming(null);

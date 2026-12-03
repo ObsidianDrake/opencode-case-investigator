@@ -67,6 +67,9 @@ class ServiceTests(unittest.TestCase):
         probe = self.api("GET", "session-status")
         self.assertEqual(probe.json, {"id": 1})
         self.assertNotIn("Set-Cookie", probe.headers)
+        listed = self.api("GET", "session-status?include=cases")
+        self.assertEqual(listed.json, {"id": 1, "cases": []})
+        self.assertNotIn("Set-Cookie", listed.headers)
         clock.return_value += 3601
         self.assertEqual(self.api("GET", "session-status").status_code, 401)
         self.assertEqual(self.api("GET", "me").status_code, 401)
