@@ -320,6 +320,8 @@ def create_app(cfg=None):
 
     @route("/api/session-status")
     def session_status():
+        if request.args.get("include") == "cases":
+            return jsonify(id=g.user["id"], cases=list_cases())
         return jsonify(id=g.user["id"])
 
     @route("/api/me")
@@ -632,12 +634,15 @@ def create_app(cfg=None):
             abort(403, "只有案件建立者與管理員可以變更此案件。")
         return row
 
+    def list_cases():
+        return [dict(r) for r in db().execute(
+            "SELECT id,sid,author,program,summary,session_title,custom_title,custom_subtitle,(owner=? OR ?) AS can_manage FROM cases ORDER BY id DESC",
+            (g.user["id"], g.user["admin"]))]
+
     @route("/api/cases",methods=["GET","POST"])
     def cases():
         if request.method == "GET":
-            return jsonify([dict(r) for r in db().execute(
-                "SELECT id,sid,author,program,summary,session_title,custom_title,custom_subtitle,(owner=? OR ?) AS can_manage FROM cases ORDER BY id DESC",
-                (g.user["id"], g.user["admin"]))])
+            return jsonify(list_cases())
         body,image = content(allow_image_only=True)
         program = request.form.get("program","")
         mapping = db().execute("SELECT repo,branch,entry,skills,program_path,program_dirs,ssh_program_dirs FROM programs WHERE name=?",(program,)).fetchone()
