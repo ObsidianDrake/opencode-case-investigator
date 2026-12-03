@@ -431,6 +431,26 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.api("GET", path).status_code, 502)
 
     @patch("app.remote")
+    def test_skill_previews(self, remote):
+        env = dict(self.env, SSH_SITES={"worker": dict(name="Remote Lab", url="http://worker.invalid", target="worker")})
+        self.client = create_app(env).test_client()
+        path = "admin/skill-previews"
+        self.assertEqual(self.api("GET", path).status_code, 401)
+        self.user()
+        self.assertEqual(self.api("GET", path).status_code, 403)
+        self.user(admin=True)
+        self.assertEqual(self.api("GET", path + "?site=unknown").status_code, 400)
+        remote.assert_not_called()
+        skill = dict(name="gitea-api", content="# Read an issue", description="Gitea", location="/skills/gitea-api/SKILL.md")
+        remote.return_value = {"data": [dict(skill, unused=True), {"name": "demo"}]}
+        response = self.api("GET", path + "?site=Remote+Lab")
+        self.assertEqual(response.json, [{"name": "demo"}, skill])
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(remote.call_args.args[1], "http://worker.invalid/api/skill")
+        remote.return_value = []
+        self.assertEqual(self.api("GET", path).json, [])
+
+    @patch("app.remote")
     def test_available_models(self, remote):
         self.assertEqual(self.api("GET", "admin/models").status_code, 401)
         self.user()

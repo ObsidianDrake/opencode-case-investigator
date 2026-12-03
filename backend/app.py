@@ -414,6 +414,22 @@ def create_app(cfg=None):
             abort(403)
         return jsonify(sorted(skill_catalog()))
 
+    @route("/api/admin/skill-previews")
+    def skill_previews():
+        if not g.user["admin"]:
+            abort(403)
+        name = request.args.get("site", sites[local_key]["name"])
+        if name not in site_keys:
+            abort(400, "請選擇已設定的執行主機。")
+        catalog = skill_catalog(detailed=True, site=site_keys[name])
+        previews = []
+        for key, skill in sorted(catalog.items()):
+            previews.append(dict(name=key, **{field: skill[field] for field in ("description", "content", "location")
+                                              if isinstance(skill.get(field), str)}))
+        response = jsonify(previews)
+        response.cache_control.no_store = True
+        return response
+
     def case_permissions(names, folder, site):
         rules = [{"permission": "*", "pattern": "*", "action": "deny"}]
         for tool in ("read", "grep", "glob"):
