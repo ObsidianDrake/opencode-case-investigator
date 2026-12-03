@@ -208,7 +208,7 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
       <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
       {heroOpen ? <Hero label="案件對話" title={caseTitle(thread)}>
       {caseSubtitle(thread) && <p id="subtitle">{caseSubtitle(thread)}</p>}
-      <p id="meta" title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</p>
+      <p id="meta">建立者：{thread.author || '未記錄'} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
     </Hero> : <h1 className="compact-title">{caseSubtitle(thread) || caseTitle(thread)}</h1>}
     </div>
     <div className="conversation">
