@@ -104,6 +104,13 @@ article:has(> #intake:not([hidden])), #intake, #report, #report .draft {
 .draft-image span { min-width: 0; overflow-wrap: anywhere; }
 .draft-image button { margin-left: auto; }
 .tools { justify-content: space-between; }
+.draft-send { position: relative; display: inline-flex; }
+.draft-send [role=tooltip] {
+  position: absolute; z-index: 2; right: 0; bottom: calc(100% + 5px); white-space: nowrap;
+  padding: 4px 9px; border-radius: 4px; background: var(--ink); color: var(--sheet);
+  font-size: .875rem; visibility: hidden; pointer-events: none;
+}
+.draft-send button:is(:hover, :focus-visible) + [role=tooltip] { visibility: visible; }
 .attach { position: relative; display: inline-flex; align-items: center; max-width: 65%; gap: 5px; overflow: hidden; border-radius: 4px; padding: 5px; font-size: 14px; color: var(--brick); }
 .filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; margin: 0; }

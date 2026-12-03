@@ -55,6 +55,13 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
     setPreview('');
   }
 
+  function draftKeyDown(event) {
+    if (event.key !== 'Enter' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    event.preventDefault();
+    if (!busy && !event.repeat) event.currentTarget.form.requestSubmit();
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
@@ -106,6 +113,7 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
     </>}
     <div className="draft">
       <textarea defaultValue={initial.text || ''} readOnly={busy} onInput={e => saveField('text', e.target.value)} ref={textarea} id={intake ? 'description' : undefined} name="text" required={!intake || !file} maxLength={16000}
+        onKeyDown={draftKeyDown}
         aria-label={intake ? undefined : '補充訊息'}
         placeholder={intake ? '描述你看到的現象，或直接貼上截圖…' : '補充訊息，或直接貼上截圖…'}
         onPaste={event => {
@@ -125,7 +133,11 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
           event.target.value = '';
         }} />
       </label>
-      <button className="primary" disabled={busy}>{intake ? '開始調查 ↗' : '送出 ↑'}</button>
+      <span className="draft-send">
+        <button type="submit" className="primary" disabled={busy} aria-keyshortcuts="Shift+Enter"
+          aria-describedby={intake ? 'intake-send-hint' : 'reply-send-hint'}>{intake ? '開始調查 ↗' : '送出 ↑'}</button>
+        <span role="tooltip" id={intake ? 'intake-send-hint' : 'reply-send-hint'}>Shift + Enter 送出訊息</span>
+      </span>
     </div>
   </form>;
 }
