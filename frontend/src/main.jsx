@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Markdown, { LinkedText } from './Markdown';
-import MessageForm, { draftKeyFor, readDraft } from './MessageForm';
+import MessageForm, { draftKeyFor } from './MessageForm';
 import QuoteSelection from './QuoteSelection';
 import { flushSync } from 'react-dom';
 import ProgramIndex from './ProgramIndex';
@@ -403,7 +403,7 @@ function App() {
         const selected = list.find(item => item.sid === requested);
         if (!selected) throw new Error('找不到此案件，請確認分享網址。');
         await openCase(selected, true);
-      } else if (list.length && !readDraft(draftKeyFor(me.id, 'intake'))) await openCase(list[0], true);
+      }
     });
     const restorePage = () => location.reload();
     window.addEventListener('popstate', restorePage);
