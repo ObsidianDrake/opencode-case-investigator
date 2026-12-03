@@ -169,6 +169,16 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
     return () => observer.disconnect();
   }, [thread.messages, heroOpen]);
   useLayoutEffect(() => { log.current.scrollTop = log.current.scrollHeight; }, [thread, outgoing]);
+  const [reportedUsage, setReportedUsage] = useState(null);
+  const usage = reportedUsage?.source === thread.token_usage ? reportedUsage.value : thread.token_usage;
+  useEffect(() => {
+    if (running || !heroOpen || !thread.token_usage?.pending) return;
+    const controller = new AbortController();
+    api('cases/' + thread.id + '/usage', { signal: controller.signal }).then(value => {
+      if (!controller.signal.aborted) setReportedUsage({ source: thread.token_usage, value });
+    }).catch(() => {}); // The saved subtotal remains visible when OpenCode is unavailable.
+    return () => controller.abort();
+  }, [thread.id, thread.token_usage, running, heroOpen]);
   const [activity, setActivity] = useState(thread.active_turn);
   const [reasoning, setReasoning] = useState('');
   const [historyAvailable, setHistoryAvailable] = useState(true);
@@ -179,9 +189,10 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
     let timer;
     async function poll() {
       try {
-        const { turn_id, reasoning: snapshot, history_available } = await api('cases/' + thread.id + '/activity?reasoning=1');
+        const { turn_id, reasoning: snapshot, history_available, token_usage } = await api('cases/' + thread.id + '/activity?reasoning=1');
         if (live) {
           setActivity(turn_id);
+          if (token_usage) setReportedUsage({ source: thread.token_usage, value: token_usage });
           setHistoryAvailable(history_available !== false);
           setReasoning(snapshot || '');
           if (!turn_id && !thinking) { await refresh(); return; }
@@ -208,7 +219,8 @@ function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, 
       <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
       {heroOpen ? <Hero label="案件對話" title={caseTitle(thread)}>
       {caseSubtitle(thread) && <p id="subtitle">{caseSubtitle(thread)}</p>}
-      <p id="meta">建立者：{thread.author || '未記錄'} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
+      <p id="meta">建立者：{thread.author || '未記錄'} · 本案總用量：{usage?.total == null ? '尚無用量紀錄' :
+        usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
     </Hero> : <h1 className="compact-title">{caseSubtitle(thread) || caseTitle(thread)}</h1>}
     </div>
     <div className="conversation">
