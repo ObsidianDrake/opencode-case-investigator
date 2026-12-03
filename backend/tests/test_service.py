@@ -746,6 +746,7 @@ class ServiceTests(unittest.TestCase):
         shared = self.api("GET",cid)
         self.assertEqual(shared.status_code, 200)
         self.assertFalse(shared.json["can_reply"])
+        self.assertEqual(shared.json["author"], "alice")
         self.assertEqual(len(shared.json["messages"]), 2)
         self.assertEqual(self.api("DELETE", cid).status_code, 403)
         for form in ({}, {"text": "追問"}):
@@ -759,7 +760,9 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(first.parent, followup.parent)
         self.assertTrue(first.is_file())
         self.assertEqual(remote.call_args.args[2]["agent"], "investigate-web")
-        messages = self.api("GET",cid).json["messages"]
+        detail = self.api("GET",cid).json
+        self.assertEqual(detail["author"], "alice")
+        messages = detail["messages"]
         self.assertEqual([m["author"] for m in messages],["alice","@agent","bob","@agent"])
 
     @patch("evidence.source_context", return_value=("revision", "source"))

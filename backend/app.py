@@ -777,7 +777,7 @@ def create_app(cfg=None):
         with turns_lock:
             turn_id = active_turns.get(cid, {}).get("id")
         site_name = sites.get(row["site"], {}).get("name", row["site"])
-        return jsonify(id=cid, sid=row["sid"], site=site_name, custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"], can_reply=can_manage_case(row),active_turn=turn_id,program=row["program"],session_title=title,folder=row["folder"],revision=row["revision"],messages=messages)
+        return jsonify(id=cid, sid=row["sid"], author=row["author"], site=site_name, custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"], can_reply=can_manage_case(row),active_turn=turn_id,program=row["program"],session_title=title,folder=row["folder"],revision=row["revision"],messages=messages)
 
     @contextmanager
     def locked_case(cid):
