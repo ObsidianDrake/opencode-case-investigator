@@ -97,6 +97,27 @@ make run
 
 有登錄 repository 的新案件會在案件的 `source/` checkout 保存建案版本及深度 50 的歷史。agent 可將 bash workdir 設為該目錄，直接使用 `git blame -L 40,45 HEAD -- src/demo.pl` 或 `git log -L 40,45:src/demo.pl HEAD` 追查指定行。舊案的淺層 checkout 若缺少歷史，可依回合提示執行 `prepare-history`，再以前述 Git 指令查詢傳回的目錄。該歷史目錄固定於建案 SHA，於回合結束時清除。
 
+### 案件與帳號的 token 用量
+
+展開案件標題可看到 OpenCode 已回報的 session 總用量。SQLite 的 `usage_questions` 每列代表使用者實際送出的一則提問，保存 Gitea ID、登入名稱、程式名稱和送出時間（Unix 秒）。`usage_prompts` 將原始請求和自動續查連到同一則提問。`usage_steps` 依案件與 assistant 訊息 ID 保存用量，重讀歷史時不會重複加總。刪案後保留這些統計欄位，其中不含訊息本文或附件。
+
+以下 SQL 可查升級後各帳號的提問次數與已回報 token。先彙總到提問層級，避免多個模型步驟增加提問次數。
+
+```sql
+WITH per_question AS (
+    SELECT q.user_id, q.cid, q.question_id, SUM(s.total_tokens) AS tokens
+    FROM usage_questions q
+    LEFT JOIN usage_prompts p USING (cid, question_id)
+    LEFT JOIN usage_steps s ON s.cid = p.cid AND s.prompt_id = p.prompt_id
+    WHERE q.user_id IS NOT NULL
+    GROUP BY q.user_id, q.cid, q.question_id
+)
+SELECT user_id, COUNT(*) AS questions, SUM(tokens) AS reported_tokens
+FROM per_question GROUP BY user_id;
+```
+
+舊案件展開或再次查案時會讀取仍保存在 OpenCode 的歷史。舊提問沿用資料庫的登入名稱，缺少的 Gitea ID 和時間保留為 NULL。無法唯一對應提問的歷史用量仍列入案件總和。
+
 ## 跨主機查案
 
 網站、Gitea 登入、程式索引與 `cases.sqlite` 集中在網站主機。在各站點分別啟動 OpenCode，各自設定獨立的本機資料庫，並部署 `investigate-web`、所選模型與 Skills。管理頁面的模型及 Skill 選項來自本機 OpenCode，建案時會向選定主機確認所選的 Skill。

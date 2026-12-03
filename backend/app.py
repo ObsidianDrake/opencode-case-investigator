@@ -24,6 +24,7 @@ from flask import Flask, abort, g, jsonify, redirect, request, send_from_directo
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
+import token_usage
 from settings import internal_email, load_settings
 from evidence import REPOSITORY, WorkspaceError, file_query_workspace, history_workspace, inspect_program, run_evidence, write_image
 from git_queries import GitQueries
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS repository_sessions(
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, access_token TEXT NOT NULL, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS programs(name TEXT PRIMARY KEY, repo TEXT, branch TEXT, entry TEXT);
 {CASES_TABLE}
+{token_usage.SCHEMA}
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, cid INTEGER, author TEXT, body TEXT, image TEXT);
 CREATE INDEX IF NOT EXISTS thread ON messages(cid,id);
 """
@@ -180,6 +182,12 @@ def create_app(cfg=None):
                 db.execute("DROP TABLE cases_before_share_links")
 
             existing = {c[1]: c for c in db.execute("PRAGMA table_info(cases)")}
+            if "usage_revision" not in existing:
+                db.execute("ALTER TABLE cases ADD COLUMN usage_revision INTEGER NOT NULL DEFAULT 0")
+                db.execute("ALTER TABLE cases ADD COLUMN usage_synced INTEGER")
+                db.execute("""INSERT OR IGNORE INTO usage_questions(cid, question_id, login, program)
+                              SELECT c.id, m.id, m.author, c.program FROM cases c JOIN messages m ON c.id=m.cid
+                              WHERE m.author!='@agent'""")
             if "site" not in existing:
                 db.execute("ALTER TABLE cases ADD COLUMN site TEXT NOT NULL DEFAULT ''")
                 local_key = ""
@@ -639,6 +647,11 @@ def create_app(cfg=None):
             "SELECT id,sid,author,program,summary,session_title,custom_title,custom_subtitle,(owner=? OR ?) AS can_manage FROM cases ORDER BY id DESC",
             (g.user["id"], g.user["admin"]))]
 
+    def save_question(cid, program, body, image):
+        mid = db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",
+                           (cid, g.user["login"], body, image)).lastrowid
+        token_usage.add_question(db(), cid, mid, g.user, program)
+
     @route("/api/cases",methods=["GET","POST"])
     def cases():
         if request.method == "GET":
@@ -687,9 +700,9 @@ def create_app(cfg=None):
             sid = opencode("OpenCode create session", "/session?" + urlencode({"directory":str(folder)}), {"permission": permissions}, site=site)["id"]
             g.case_stage = "save_case"
             with db():
-                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,query_dirs,native_gitea) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                cid = db().execute("INSERT INTO cases(owner,author,program,folder,summary,revision,sid,evidence,workspace,session_directory,skills,site,gitea_repo,query_dirs,native_gitea,usage_synced) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
                     (g.user["id"],g.user["login"],program,str(folder),body[:120],revision,sid,evidence,str(workspace),str(folder),mapping["skills"],site,mapping["repo"],json.dumps(program_dirs),CASE_PERMISSION_VERSION)).lastrowid
-                db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",(cid,g.user["login"],body,image))
+                save_question(cid, program, body, image)
         logger.info("Case created case=%d program=%s", cid, program)
         return detail(cid), 201
 
@@ -707,27 +720,66 @@ def create_app(cfg=None):
             return jsonify(turn_id=active["id"] if active else None)
         available = update_reasoning(row, active, recent_only=True)
         with active["lock"]:
-            return jsonify(turn_id=active["id"], history_available=available, reasoning="\n\n".join(active["reasoning"].values()))
+            return jsonify(turn_id=active["id"], history_available=available, token_usage=usage_summary(case(cid)), reasoning="\n\n".join(active["reasoning"].values()))
 
-    def update_reasoning(row, active, recent_only=False):
+    def read_history(row, recent_only=False):
         query = {"directory": row["session_directory"] or row["workspace"]}
         if recent_only:
             query["limit"] = 32
         try:
             history = opencode("OpenCode read thinking case=%d" % row["id"],
                                "/session/" + row["sid"] + "/message?" + urlencode(query), timeout=8, site=row["site"])
-            if isinstance(history, list):
-                with active["lock"]:
-                    for item in history:
-                        info = item.get("info", {})
-                        if info.get("parentID") == active["message_id"] and info.get("id"):
-                            value = reasoning_text(item)
-                            if len(value) > len(active["reasoning"].get(info["id"], "")):
-                                active["reasoning"][info["id"]] = value
-                return True
+            return history if isinstance(history, list) else None
         except ServiceUnavailable:
-            pass
-        return False
+            return None
+
+    def record_history(row, history, revision=None):
+        cid = row["id"]
+        with db():
+            token_usage.store_steps(db(), cid, history)
+            if revision is not None:
+                token_usage.match_history_prompts(db(), row, history, CONTINUE_PROMPT)
+                # A timeout can leave a submitted prompt in flight. Keep reconciliation
+                # pending until its completed assistant response appears in history.
+                latest = {}
+                for item in history:
+                    info = item.get("info") or {}
+                    if info.get("role") == "assistant":
+                        latest[info.get("parentID")] = info
+                completed = {parent for parent, info in latest.items()
+                             if (info.get("time") or {}).get("completed") and info.get("finish") != "tool-calls"}
+                prompts = db().execute("SELECT prompt_id FROM usage_prompts WHERE cid=?", (cid,))
+                if completed and all(p[0] in completed for p in prompts):
+                    db().execute("UPDATE cases SET usage_synced=? WHERE id=? AND usage_revision=?",
+                                 (revision, cid, revision))
+
+    def update_reasoning(row, active, recent_only=False):
+        history = read_history(row, recent_only)
+        if history is None:
+            return False
+        record_history(row, history, None if recent_only else active["usage_revision"])
+        with active["lock"]:
+            for item in history:
+                info = item.get("info", {})
+                if info.get("parentID") == active["message_id"] and info.get("id"):
+                    value = reasoning_text(item)
+                    if len(value) > len(active["reasoning"].get(info["id"], "")):
+                        active["reasoning"][info["id"]] = value
+        return True
+
+    @route("/api/cases/<int:cid>/usage")
+    def case_usage(cid):
+        row = case(cid)
+        if row["sid"] and row["usage_synced"] != row["usage_revision"]:
+            history = read_history(row)
+            if history is not None:
+                record_history(row, history, row["usage_revision"])
+        return jsonify(usage_summary(case(cid)))
+
+    def usage_summary(row):
+        usage = token_usage.summary(db(), row["id"])
+        usage["pending"] = row["usage_synced"] != row["usage_revision"]
+        return usage
 
     def reasoning_text(message):
         return "\n\n".join(part["text"] for part in message.get("parts", [])
@@ -777,7 +829,7 @@ def create_app(cfg=None):
         with turns_lock:
             turn_id = active_turns.get(cid, {}).get("id")
         site_name = sites.get(row["site"], {}).get("name", row["site"])
-        return jsonify(id=cid, sid=row["sid"], author=row["author"], site=site_name, custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"], can_reply=can_manage_case(row),active_turn=turn_id,program=row["program"],session_title=title,folder=row["folder"],revision=row["revision"],messages=messages)
+        return jsonify(id=cid, token_usage=usage_summary(row), sid=row["sid"], author=row["author"], site=site_name, custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"], can_reply=can_manage_case(row),active_turn=turn_id,program=row["program"],session_title=title,folder=row["folder"],revision=row["revision"],messages=messages)
 
     @contextmanager
     def locked_case(cid):
@@ -807,6 +859,10 @@ def create_app(cfg=None):
     def delete_case(cid):
         with locked_case(cid) as row, db():
             if row["sid"]:
+                if row["usage_synced"] != row["usage_revision"]:
+                    history = read_history(row)
+                    if history is not None:
+                        record_history(row, history, row["usage_revision"])
                 query = urlencode({"directory": row["session_directory"] or row["workspace"]})
                 path = "/session/" + quote(row["sid"], safe="") + "?" + query
                 if opencode("OpenCode delete session", path, method="DELETE", timeout=15, site=row["site"]) is not True:
@@ -907,7 +963,7 @@ def create_app(cfg=None):
                     abort(409,"請先取得上一則訊息的回覆。")
                 body,img = content()
                 with db():
-                    db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",(cid,g.user["login"],body,img))
+                    save_question(cid, row["program"], body, img)
             messages = db().execute("SELECT * FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
             if messages["author"] == "@agent":
                 return "",204
@@ -951,6 +1007,10 @@ def create_app(cfg=None):
                             break
                         timestamp = ((time.time_ns() // 1_000_000) << 12) & 0xffffffffffff
                         message_id = "msg_%012x%s" % (timestamp, uuid.uuid4().hex[:14])
+                        with db():
+                            db().execute("INSERT INTO usage_prompts VALUES (?, ?, ?)", (cid, message_id, messages["id"]))
+                            db().execute("UPDATE cases SET usage_revision=usage_revision+1 WHERE id=?", (cid,))
+                            active["usage_revision"] = case(cid)["usage_revision"]
                         active["message_id"] = payload["messageID"] = message_id
                         active["sending"] = True
                     try:
@@ -958,6 +1018,7 @@ def create_app(cfg=None):
                                           "/session/" + row["sid"] + "/message?" + urlencode({"directory": row["session_directory"] or row["workspace"]}),
                                           payload.copy(), timeout=None, site=row["site"])
                     except ServiceUnavailable:
+                        update_reasoning(row, active)
                         with active["lock"]:
                             if active["stopped"].is_set():
                                 break
@@ -965,7 +1026,11 @@ def create_app(cfg=None):
                     finally:
                         with active["lock"]:
                             active["sending"] = False
+                    if isinstance(result, dict):
+                        with db():
+                            token_usage.store_steps(db(), cid, [result])
                     if active["stopped"].is_set():
+                        update_reasoning(row, active)
                         break
                     if not isinstance(result, dict):
                         raise ServiceUnavailable("OpenCode 回傳無法辨識的訊息。")
