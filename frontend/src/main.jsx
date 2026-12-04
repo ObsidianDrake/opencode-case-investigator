@@ -52,7 +52,7 @@ function InvestigationAgent({ sites }) {
       setResult(null); setSite(event.target.value);
     }}>{sites.map(name => <option key={name}>{name}</option>)}</select></label> : <p>執行主機：{site}</p>}
     <button type="button" onClick={() => { setResult(null); setRevision(n => n + 1); }}>重新讀取指令</button>
-    {result?.prompt ? <pre><LinkedText text={result.prompt} /></pre> : <p role="status">{result?.error || '正在讀取查案指令…'}</p>}
+    {result?.prompt ? <Markdown text={result.prompt} /> : <p role="status">{result?.error || '正在讀取查案指令…'}</p>}
   </section>;
 }
 
@@ -260,7 +260,6 @@ function App() {
   const [model, setModel] = useState('');
   const [models, setModels] = useState([]);
   const [choice, setChoice] = useState('');
-  const [settingsSection, setSettingsSection] = useState('model');
   const [catalogStatus, setCatalogStatus] = useState('');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -528,6 +527,7 @@ function App() {
   }
 
   const brand = <><img className="brandmark" src={scarecrow} alt="" /><strong>DRC查案助手</strong></>;
+  const inSettings = ['admin', 'model', 'skills'].includes(view);
   const currentCase = cases.find(c => c.id === thread?.id);
   const filter = query.trim().toLocaleLowerCase();
   const visible = cases.filter(c => [c.program, caseTitle(c), caseSubtitle(c)].some(v => v.toLocaleLowerCase().includes(filter)));
@@ -538,9 +538,20 @@ function App() {
             aria-label="DRC查案助手，開始新的調查" title="開始新的調查">{brand}</button>
         : <div className="brand">{brand}</div>}
       {user === null && <span className="login-access"><i aria-hidden="true" />內部使用</span>}
-      {user && <><span className="account">{user.login}</span><button disabled={busy} onClick={() => act(async () => {
-        await api('logout', { method: 'POST' }); location.reload();
-      })}>登出</button></>}
+      {user && <>
+        <span className="account" title={user.login}>{user.login}</span>
+        {user.admin && <button type="button" className="header-action" disabled={busy} aria-current={inSettings ? 'page' : undefined}
+          onClick={() => { if (!inSettings) switchView('admin'); }}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9.5 3-.6 2.2-2.1 1.2-2.2-.6-2 3.4 1.6 1.7v2.2l-1.6 1.7 2 3.4 2.2-.6 2.1 1.2.6 2.2h5l.6-2.2 2.1-1.2 2.2.6 2-3.4-1.6-1.7v-2.2l1.6-1.7-2-3.4-2.2.6-2.1-1.2-.6-2.2z"/><circle cx="12" cy="12" r="3"/></svg>
+          設定
+        </button>}
+        <button type="button" className="header-action" disabled={busy} onClick={() => act(async () => {
+          await api('logout', { method: 'POST' }); location.reload();
+        })}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H5v16h5m-1-8h12m-5-5 5 5-5 5"/></svg>
+          登出
+        </button>
+      </>}
     </header>
     {renaming && <RenameCase item={renaming} busy={busy} close={() => setRenaming(null)}
       save={(id, values) => act(async () => {
@@ -582,21 +593,21 @@ function App() {
         </>}
         </div>)}</nav>
         {filter && !visible.length && <p id="no-matches" role="status">沒有符合的案件</p>}
-        {user.admin && <nav className="admin-nav" aria-label="管理功能">
-          <button id="manage" aria-current={view === 'admin'} disabled={busy}
-            onClick={() => switchView('admin')}>管理程式索引</button>
-          <button id="model-settings" aria-current={view === 'model'} disabled={busy}
-            onClick={openModelSettings}>OpenCode 設定</button>
-        </nav>}
         </div>
       </aside><article>
-        {view === 'model' && user.admin && <section>
-          <Hero label="管理員" title="OpenCode 設定" />
-          <div className="settings-sections" role="group" aria-label="OpenCode 設定分類">
-            <button type="button" aria-pressed={settingsSection === 'model'} onClick={() => setSettingsSection('model')}>模型與 Agent</button>
-            <button type="button" aria-pressed={settingsSection === 'skills'} onClick={() => setSettingsSection('skills')}>Skills</button>
+        {inSettings && user.admin && <section id="admin">
+          <Hero label="管理員" title="設定" />
+          <div className="settings-sections" role="group" aria-label="設定分類">
+            <button type="button" aria-pressed={view === 'admin'} disabled={busy} onClick={() => switchView('admin')}>管理程式索引</button>
+            <button type="button" aria-pressed={view === 'model'} disabled={busy} onClick={openModelSettings}>模型與 Agent</button>
+            <button type="button" aria-pressed={view === 'skills'} disabled={busy} onClick={() => setView('skills')}>Skills</button>
           </div>
-          {settingsSection === 'skills' ? <SkillBrowser sites={user.sites} api={api} /> : <>
+          {view === 'admin' && <ProgramIndex status={status} searchRepos={searchRepos} loadSkills={loadSkills} programs={programs} busy={busy}
+            save={(name, values) => changeProgram(name, { method: name ? 'PUT' : 'POST',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })}
+            remove={name => changeProgram(name, { method: 'DELETE' })} />}
+          {view === 'skills' && <SkillBrowser sites={user.sites} api={api} />}
+          {view === 'model' && <>
           <form id="model-form" onSubmit={saveModel}>
             <p>目前模型：<strong>{model || '由 OpenCode 選擇'}</strong></p>
             <label>可用模型<select name="model" value={choice}
@@ -620,12 +631,6 @@ function App() {
         </section>
         {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
           refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
-        {view === 'admin' && user.admin && <section id="admin"><Hero label="管理員" title="程式索引" />
-          <ProgramIndex status={status} searchRepos={searchRepos} loadSkills={loadSkills} programs={programs} busy={busy}
-            save={(name, values) => changeProgram(name, { method: name ? 'PUT' : 'POST',
-              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })}
-            remove={name => changeProgram(name, { method: 'DELETE' })} />
-        </section>}
       </article></div>}
     </main>
   </>;
