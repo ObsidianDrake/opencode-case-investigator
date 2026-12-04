@@ -26,6 +26,9 @@ button.brand:hover { color: var(--brick); }
 .brandmark { width: 36px; height: 36px; }
 .account, #meta { font: 13px/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 header button { font-size: 14px; }
+.header-action { display: inline-flex; align-items: center; gap: .4rem; flex: none; }
+.header-action svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.header-action[aria-current=page] { color: var(--brick); border-color: var(--brick); }
 #status { position: fixed; z-index: 5; right: 16px; top: 62px; max-width: calc(100vw - 32px); padding: 8px 16px; color: var(--sheet); background: #514433; border-radius: 5px; }
 #status:empty { display: none; }
 #workspace { display: grid; grid-template-columns: minmax(225px, 20%) minmax(0, 1fr); min-height: calc(100vh - 64px); }
@@ -42,8 +45,6 @@ nav button { display: grid; gap: 4px; width: 100%; text-align: left; margin: 0 0
 nav button[aria-current=true] { background: var(--sheet); border-color: #c9b79b; box-shadow: inset 3px 0 var(--brick), 0 2px 3px #78694e12; }
 nav strong { font: 650 14px var(--mono); overflow-wrap: anywhere; }
 nav span { color: var(--muted); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.admin-nav { display: grid; gap: 2px; flex: none; max-height: none; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
-.admin-nav button { margin: 0; font-weight: 600; }
 #no-matches { font-size: 14px; color: var(--muted); margin: 0 4px; }
 article { --gutter: clamp(16px, 2.6vw, 40px); min-width: 0; padding: var(--gutter); background: radial-gradient(#9c866326 .7px, transparent .9px) 0 0/5px 5px, var(--paper); }
 article > section { width: min(100%, 1040px); margin: auto; }
@@ -148,10 +149,13 @@ article:has(> #intake:not([hidden])), #intake, #report, #report .draft {
   }
 }
 @media (max-width: 760px) {
+  #root:has(#workspace) > header { gap: 6px; padding-inline: 10px; }
+  header .account { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  header .brand { flex: none; gap: 5px; }
+  .header-action { gap: .25rem; padding-inline: .45rem; }
   #root:has(#workspace) > header { position: sticky; top: 0; z-index: 1; }
   #workspace { grid-template-columns: minmax(0,1fr); }
   aside { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 14px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .admin-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #case-search, aside h2, nav, #no-matches { grid-column: 1/-1; }
   aside h2 { margin: 3px 0; }
   nav { max-height: 112px; }
@@ -405,9 +409,8 @@ body:has(#login:not([hidden])) header {
 
 #mapping input[name="program_path"]::placeholder { color: #999; opacity: 1; }
 
-.agent-settings pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 
-.settings-sections { display: flex; gap: 1rem; padding: 0 1rem; border-bottom: 1px solid var(--line); background: var(--sheet); }
+.settings-sections { display: flex; flex-wrap: wrap; gap: 0 1rem; padding: 0 1rem; border-bottom: 1px solid var(--line); background: var(--sheet); }
 .settings-sections button { border: 0; border-radius: 0; border-bottom: 3px solid transparent; background: transparent; padding: .65rem .4rem; font-weight: 650; }
 .settings-sections button[aria-pressed=true] { border-color: var(--brick); color: var(--brick); }
 .skill-browser { margin-top: 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); box-shadow: 0 3px 0 #d7cbb5; }
@@ -420,10 +423,10 @@ body:has(#login:not([hidden])) header {
 .skill-list { padding: .8rem; max-height: 65vh; }
 .skill-list button { font: 600 .94rem/1.4 var(--mono); overflow-wrap: anywhere; }
 .skill-document { min-width: 0; padding: 1.25rem clamp(1rem, 2.5vw, 2rem) 2rem; border-left: 1px solid var(--line); }
-.skill-document h3 { margin: 0; font: 700 1.45rem var(--mono); overflow-wrap: anywhere; }
+.skill-document > h3 { margin: 0; font: 700 1.45rem var(--mono); overflow-wrap: anywhere; }
 .skill-document > p { margin: .5rem 0; }
 .skill-path { font: .82rem/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.skill-document .markdown { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.skill-document .markdown, .agent-settings > .markdown { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 1rem; }
 .skill-status { margin: 1.25rem; }
 @media (max-width: 760px) {
   .skill-toolbar h2 { flex-basis: 100%; }
