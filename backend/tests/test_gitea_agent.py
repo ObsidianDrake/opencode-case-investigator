@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-from gitea_agent import CaseQueries
+from investigator.workspace.gitea_agent import CaseQueries
 
 
 class AgentCurlTests(unittest.TestCase):

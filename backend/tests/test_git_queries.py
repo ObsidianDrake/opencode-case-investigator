@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from evidence import workspace_operation
-from git_queries import GitQueries
-from gitea_agent import CaseQueries
+from investigator.workspace.evidence import workspace_operation
+from investigator.workspace.git_queries import GitQueries
+from investigator.workspace.gitea_agent import CaseQueries
 
 
 class GitQueryTests(unittest.TestCase):

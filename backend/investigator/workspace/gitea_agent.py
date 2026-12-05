@@ -6,9 +6,9 @@ from urllib.parse import quote, urlencode
 
 from werkzeug.exceptions import HTTPException
 
-from evidence import REPOSITORY, WorkspaceError
-from file_queries import shell_arguments, scoped_path
-from shell_queries import compile_query
+from .evidence import REPOSITORY, WorkspaceError
+from .file_queries import shell_arguments, scoped_path
+from .shell_queries import compile_query
 
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,10 @@ import subprocess
 import tempfile
 import time
 
-from file_queries import MAX_INPUT, copy_tree, execute_pipeline, open_input, scoped_path
+if __package__:
+    from .file_queries import MAX_INPUT, copy_tree, execute_pipeline, open_input, scoped_path
+else:
+    from file_queries import MAX_INPUT, copy_tree, execute_pipeline, open_input, scoped_path
 
 
 # Only an installed system executable is ever inspected by ldd. The jail gets

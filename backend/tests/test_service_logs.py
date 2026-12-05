@@ -5,7 +5,7 @@ import unittest
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from service_logs import DailyLog
+from investigator.service_logs import DailyLog
 
 
 class LogRotationTests(unittest.TestCase):

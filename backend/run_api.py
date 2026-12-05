@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 from waitress import create_server
 
 from app import create_app
-from service_logs import configure_logging
-from settings import load_settings
+from investigator.service_logs import configure_logging
+from investigator.settings import load_settings
 
 
 def register_route(api, prefix, host, port):

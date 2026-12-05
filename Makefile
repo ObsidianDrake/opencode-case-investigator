@@ -1,6 +1,8 @@
 PYTHON ?= python3.9
 VENV := backend/venv/bin/python
 NPM ?= npm
+WORKSPACE_DIR := investigator/workspace
+WORKSPACE_FILES := ssh-askpass evidence.py file_queries.py git_queries.py shell_queries.py query_sandbox.py
 CONFIG ?=
 config_arg = $(if $(CONFIG),--config "$(CONFIG)")
 .PHONY: all check-python check-venv venv backend frontend executable package-backend test test-backend run clean
@@ -30,7 +32,8 @@ executable: frontend
 executable package-backend: backend
 	$(VENV) -m pip install 'pyinstaller==6.22.3'
 	@$(VENV) -c 'import platform, sys, PyInstaller; print("Python %s (%s), PyInstaller %s" % (platform.python_version(), sys.executable, PyInstaller.__version__))'
-	cd backend && venv/bin/python -m PyInstaller --clean --noconfirm --onefile --name case-investigator --add-data '../frontend/dist:frontend/dist' --add-data 'ssh-askpass:.' --add-data 'evidence.py:.' --add-data 'file_queries.py:.' --add-data 'git_queries.py:.' --add-data 'shell_queries.py:.' --add-data 'query_sandbox.py:.' run_api.py
+	cd backend && venv/bin/python -m PyInstaller --clean --noconfirm --onefile --name case-investigator --add-data '../frontend/dist:frontend/dist' \
+		$(foreach file,$(WORKSPACE_FILES),--add-data '$(WORKSPACE_DIR)/$(file):$(WORKSPACE_DIR)') run_api.py
 test: frontend
 test test-backend: backend
 	cd backend && venv/bin/python -m unittest discover -s tests -v

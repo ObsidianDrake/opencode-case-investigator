@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from werkzeug.exceptions import HTTPException, ServiceUnavailable, abort
 
-from evidence import prepare
+from .evidence import prepare
 
 logger = logging.getLogger(__name__)
 

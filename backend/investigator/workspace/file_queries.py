@@ -305,14 +305,20 @@ def run(args, scope, filters=(), fixed_grep=True):
 
 
 def request(encoded, scope):
-    # -I omits the executable directory. Load only service-written companion modules.
-    sys.path.insert(0, str(Path(__file__).parent))
-    sys.modules["file_queries"] = sys.modules[__name__]
-    from shell_queries import compile_query
+    if __package__:
+        from .shell_queries import compile_query
+    else:
+        # -I omits the executable directory. Load the standalone runner's companions.
+        sys.path.insert(0, str(Path(__file__).parent))
+        sys.modules["file_queries"] = sys.modules[__name__]
+        from shell_queries import compile_query
     command = bytes.fromhex(encoded).decode("utf-8")
     kind, args, filters = compile_query(command, scope, os.getcwd())
     if kind.startswith("isolated-"):
-        from query_sandbox import run_isolated
+        if __package__:
+            from .query_sandbox import run_isolated
+        else:
+            from query_sandbox import run_isolated
         def deadline(signum, frame):
             raise TimeoutError("案件查詢超過 30 秒。")
         signal.signal(signal.SIGALRM, deadline)

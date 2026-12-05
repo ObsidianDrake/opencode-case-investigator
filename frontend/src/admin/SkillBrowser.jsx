@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import Markdown from './Markdown';
+import Markdown from '../shared/Markdown';
 
 export default function SkillBrowser({ sites, api }) {
   const [site, setSite] = useState(sites[0]);
