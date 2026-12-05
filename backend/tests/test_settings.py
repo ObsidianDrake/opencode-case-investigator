@@ -33,6 +33,18 @@ class DeploymentSettingsTests(unittest.TestCase):
         with patch("app.remote", side_effect=[{"access_token": "test"}, profile]):
             return client.get("/case-investigator/auth/callback", query_string={"code": "test", "state": state})
 
+    def test_required_listen_port(self):
+        del self.config["server"]["port"]
+        self.write_config()
+        with self.assertRaisesRegex(ValueError, "Missing configuration: server.port"):
+            load_settings(self.path)
+        for invalid in (0, 65536, True, "8000", None):
+            with self.subTest(port=invalid):
+                self.config["server"]["port"] = invalid
+                self.write_config()
+                with self.assertRaisesRegex(ValueError, "server.port must be an integer"):
+                    load_settings(self.path)
+
     def test_lsf_email_policy_and_admin(self):
         client = create_app(load_settings(self.path)).test_client()
         for email in ["Y_member@EXAMPLE.INVALID", "member@sub.example.invalid", "a@b@example.invalid", None]:

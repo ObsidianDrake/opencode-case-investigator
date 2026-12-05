@@ -3,20 +3,22 @@ VENV := backend/venv/bin/python
 NPM ?= npm
 CONFIG ?=
 config_arg = $(if $(CONFIG),--config "$(CONFIG)")
-.PHONY: all check-python check-venv venv backend frontend executable package-backend test test-backend run route clean
+.PHONY: all check-python check-venv venv backend frontend executable package-backend test test-backend run clean
 all: executable
 check-python:
-	@"$(PYTHON)" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else "Python 3.9 or newer is required")'
+	@"$(PYTHON)" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9, 10) else "Python 3.9.10 or newer is required")'
 check-venv: check-python
-	@if test -f backend/venv/pyvenv.cfg; then \
-		expected=$$("$(PYTHON)" -c 'import sys; print(sys.version_info[:2])') && \
-		"$(VENV)" -c 'import sys; sys.exit(0 if str(sys.version_info[:2]) == sys.argv[1] else "Python version mismatch: recreate backend/venv with the selected PYTHON")' "$$expected"; \
+	@if test -e backend/venv; then \
+		test -f backend/venv/pyvenv.cfg && "$(VENV)" -c 'import sys; sys.exit(0 if sys.prefix != sys.base_prefix and sys.version_info >= (3, 9, 10) else 1)' && "$(VENV)" -m pip --version >/dev/null || \
+		{ echo 'backend/venv is incomplete or unsupported. Move it aside, then run make venv PYTHON=/absolute/path/to/python3.9 (Python >= 3.9.10 with ensurepip is required).' >&2; exit 1; }; \
 	fi
 venv: check-venv
-	"$(PYTHON)" -m venv backend/venv
+	@if ! test -f backend/venv/pyvenv.cfg; then \
+		"$(PYTHON)" -c 'import ensurepip' || { echo 'The selected Python needs ensurepip/venv support before creating backend/venv.' >&2; exit 1; }; \
+		"$(PYTHON)" -m venv backend/venv; \
+	fi
 backend: backend/venv/.installed
-backend/venv/.installed: backend/requirements.txt | check-venv
-	"$(PYTHON)" -m venv backend/venv
+backend/venv/.installed: backend/requirements.txt | venv
 	$(VENV) -m pip install -r $<
 	touch $@
 frontend/node_modules/.installed: frontend/package.json frontend/package-lock.json
@@ -34,8 +36,5 @@ test test-backend: backend
 	cd backend && venv/bin/python -m unittest discover -s tests -v
 run: backend frontend
 	$(VENV) backend/run_api.py $(config_arg)
-route: check-python
-	@$(MAKE) --no-print-directory backend >&2
-	@$(VENV) deploy/route.py $(config_arg)
 clean:
 	rm -rf frontend/dist backend/build backend/dist backend/case-investigator.spec

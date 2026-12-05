@@ -445,13 +445,19 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.api("GET", path + "?site=unknown").status_code, 400)
         remote.assert_not_called()
         skill = dict(name="gitea-api", content="# Read an issue", description="Gitea", location="/skills/gitea-api/SKILL.md")
-        remote.return_value = {"data": [dict(skill, unused=True), {"name": "demo"}]}
+        remote.return_value = [dict(skill, unused=True)]
         response = self.api("GET", path + "?site=Remote+Lab")
-        self.assertEqual(response.json, [{"name": "demo"}, skill])
+        self.assertEqual(response.json, [skill])
         self.assertTrue(response.cache_control.no_store)
-        self.assertEqual(remote.call_args.args[1], "http://worker.invalid/api/skill")
+        self.assertEqual(remote.call_args.args[1], "http://worker.invalid/skill")
         remote.return_value = []
         self.assertEqual(self.api("GET", path).json, [])
+
+        remote.side_effect = [[{"name": "gitea-api"}], {"data": [skill]}]
+        self.assertEqual(self.api("GET", path + "?site=Remote+Lab").json, [skill])
+        self.assertEqual(remote.call_args.args[1], "http://worker.invalid/api/skill")
+        remote.side_effect = [{"unexpected": True}, {"data": [skill]}]
+        self.assertEqual(self.api("GET", path).json, [skill])
 
     @patch("app.remote")
     def test_available_models(self, remote):

@@ -1,4 +1,4 @@
-"""Read deployment settings shared by the service and Traefik route generator."""
+"""Read deployment settings for the case investigator."""
 import os
 from pathlib import Path
 
@@ -13,7 +13,6 @@ FIELDS = {
     "opencode": {"local_site": "LOCAL_SITE", "url": "OPENCODE_BASE", "model": "OPENCODE_MODEL", "username": "OPENCODE_SERVER_USERNAME",
                  "password": "OPENCODE_SERVER_PASSWORD"},
     "logging": {"directory": "LOG_DIR", "retention_days": "LOG_RETENTION_DAYS"},
-    "traefik": {"upstream": "TRAEFIK_UPSTREAM"},
 }
 
 
@@ -24,14 +23,29 @@ def string_list(value, field, allow_empty=False):
     return [item.strip() for item in value]
 
 
+def require_port(settings):
+    if "PORT" not in settings:
+        raise ValueError("Missing configuration: server.port")
+    port = settings["PORT"]
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("server.port must be an integer between 1 and 65535")
+
+
 def load_settings(path=None):
     filename = Path(path) if path is not None else Path("config.yml")
     try:
         with filename.open(encoding="utf-8") as stream:
             data = yaml.safe_load(stream)
     except FileNotFoundError:
-        if path is None and ("CASE_STATE" in os.environ or "TRAEFIK_UPSTREAM" in os.environ):
-            return dict(os.environ)
+        if path is None and "CASE_STATE" in os.environ:
+            settings = dict(os.environ)
+            if "PORT" in settings:
+                try:
+                    settings["PORT"] = int(settings["PORT"])
+                except ValueError:
+                    raise ValueError("PORT must be an integer between 1 and 65535") from None
+            require_port(settings)
+            return settings
         raise ValueError("Configuration file not found: %s" % filename) from None
     except yaml.YAMLError as error:
         mark = getattr(error, "problem_mark", None)
@@ -47,15 +61,24 @@ def load_settings(path=None):
         for key, name in fields.items():
             if key in values:
                 value = values[key]
-                if key == "port":
-                    if type(value) is not int or not 1 <= value <= 65535:
-                        raise ValueError("server.port must be an integer between 1 and 65535")
-                elif key == "retention_days":
+                if key == "retention_days":
                     if type(value) is not int or value < 1:
                         raise ValueError("logging.retention_days must be a positive integer")
-                elif not isinstance(value, str):
+                elif key != "port" and not isinstance(value, str):
                     raise ValueError("%s.%s must be a string" % (section, key))
                 settings[name] = value
+    require_port(settings)
+    api = data.get("server", {}).get("traefik-api", {})
+    if not isinstance(api, dict) or type(api.get("enable", False)) is not bool:
+        raise ValueError("server.traefik-api.enable must be a boolean")
+    if api.get("enable"):
+        for key in ("url", "token"):
+            if not isinstance(api.get(key), str) or not api[key].strip():
+                raise ValueError("Missing configuration: server.traefik-api.%s" % key)
+        token = api["token"].strip()
+        if not token.isascii() or not token.isprintable():
+            raise ValueError("Invalid server.traefik-api.token")
+        settings["ROUTE_API"] = {"url": api["url"].strip(), "token": token}
     settings["SSH_SITES"] = data.get("opencode", {}).get("ssh_sites", {})
     policy = data.get("access_policy")
     if not isinstance(policy, dict):
