@@ -3,7 +3,11 @@ server:
   public_origin: "https://portal.example.invalid"  # 瀏覽器使用的協定與主機，可含 port
   prefix: "/case-investigator"
   bind_host: "127.0.0.1"
-  port: 8000
+  port: 8000  # 必填。指定 1 到 65535 的整數。
+  traefik-api:
+    enable: false
+    url: "http://127.0.0.1:8000"  # 路由管理 API 的基底網址
+    token: ""  # 啟用時填入部署環境的 Bearer token
   state_dir: "/var/lib/case-investigator"         # 案件資料庫、執行鎖及 session 簽章金鑰
 
 logging:
@@ -40,6 +44,3 @@ opencode:
   #     known_hosts: "/var/lib/case-investigator/ssh_known_hosts"  # 選填
   #     username: "opencode"  # 選填，預設沿用上方 OpenCode 帳密
   #     password: ""
-
-traefik:
-  upstream: "http://127.0.0.1:8000"  # 從 Traefik 主機看到的服務位址

@@ -22,7 +22,7 @@ from urllib.request import Request, urlopen
 
 from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory, session
 from flask.sessions import SecureCookieSessionInterface
-from werkzeug.exceptions import HTTPException, ServiceUnavailable
+from werkzeug.exceptions import BadGateway, HTTPException, ServiceUnavailable
 
 import token_usage
 from settings import internal_email, load_settings
@@ -431,7 +431,23 @@ def create_app(cfg=None):
         name = request.args.get("site", sites[local_key]["name"])
         if name not in site_keys:
             abort(400, "請選擇已設定的執行主機。")
-        catalog = skill_catalog(detailed=True, site=site_keys[name])
+        site = site_keys[name]
+        try:
+            catalog = skill_catalog(site=site)
+        except (BadGateway, ServiceUnavailable) as error:
+            if isinstance(error, ServiceUnavailable) and not getattr(error, "log_reason", "").startswith(
+                    ("HTTP 404 ", "HTTP 405 ", "invalid JSON")):
+                raise
+            catalog = skill_catalog(detailed=True, site=site)
+        else:
+            missing = [key for key, item in catalog.items() if not item.get("content")]
+            if missing:
+                try:
+                    details = skill_catalog(detailed=True, site=site)
+                except (BadGateway, ServiceUnavailable):
+                    details = {}
+                for key in missing:
+                    catalog[key].update(details.get(key, {}))
         previews = []
         for key, skill in sorted(catalog.items()):
             previews.append(dict(name=key, **{field: skill[field] for field in ("description", "content", "location")
