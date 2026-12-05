@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 from unittest.mock import Mock
 
-import file_queries
-from evidence import file_query_workspace
-from gitea_agent import CaseQueries
+from investigator.workspace import file_queries
+from investigator.workspace.evidence import file_query_workspace
+from investigator.workspace.gitea_agent import CaseQueries
 
 
 class FileQueryTests(unittest.TestCase):

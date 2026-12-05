@@ -6,14 +6,14 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from werkzeug.exceptions import ServiceUnavailable
-from app import remote
+from investigator.upstream import remote
 
 
 class UpstreamLoggingTests(unittest.TestCase):
     def test_retry_session_delete_after_remote_removal(self):
         url = "http://example.invalid/session/ses_123"
         for body in (b'{"name":"NotFoundError"}', b"unknown route"):
-            with self.subTest(body=body), patch("app.urlopen", side_effect=HTTPError(
+            with self.subTest(body=body), patch("investigator.upstream.urlopen", side_effect=HTTPError(
                     url, 404, "Not Found", {}, io.BytesIO(body))) as send:
                 if body.startswith(b"{"):
                     self.assertIs(remote("OpenCode delete session", url, method="DELETE"), True)
@@ -31,8 +31,8 @@ class UpstreamLoggingTests(unittest.TestCase):
             (None, "invalid JSON"),
         ]
         for exc, expected in failures:
-            with self.subTest(reason=expected), patch("app.urlopen", side_effect=exc,
-                    return_value=io.BytesIO(b"private-response")), self.assertLogs("app", "ERROR") as logs:
+            with self.subTest(reason=expected), patch("investigator.upstream.urlopen", side_effect=exc,
+                    return_value=io.BytesIO(b"private-response")), self.assertLogs("investigator", "ERROR") as logs:
                 with self.assertRaises(ServiceUnavailable):
                     remote("OpenCode create session", url, {"message": "private-message"},
                            {"Authorization": "private-header"})

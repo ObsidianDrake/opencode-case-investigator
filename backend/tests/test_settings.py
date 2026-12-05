@@ -7,7 +7,7 @@ from unittest.mock import patch
 import yaml
 
 from app import create_app
-from settings import load_settings
+from investigator.settings import load_settings
 
 
 class DeploymentSettingsTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class DeploymentSettingsTests(unittest.TestCase):
         with client.session_transaction(path="/case-investigator/") as session:
             state = session["state"]
         profile = {"id": 1, "login": login, "email": email, "is_admin": True}
-        with patch("app.remote", side_effect=[{"access_token": "test"}, profile]):
+        with patch("investigator.upstream.remote", side_effect=[{"access_token": "test"}, profile]):
             return client.get("/case-investigator/auth/callback", query_string={"code": "test", "state": state})
 
     def test_required_listen_port(self):

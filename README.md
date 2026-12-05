@@ -4,8 +4,17 @@
 
 ## 專案結構
 
-- `frontend/src/` 的 React 元件負責登入、報案表單、案件對話和管理介面。Vite 將程式和素材建置到 `frontend/dist/`，使用相對資源路徑以支援 Traefik 子路徑。
-- `backend/` 包含 Flask API、Gitea OAuth、SQLite、Git 同步和 OpenCode V1 session 整合。
+| 位置 | 維護內容 |
+| --- | --- |
+| `frontend/src/App.jsx` | 工作區導覽、目前案件與送出狀態。`main.jsx` 將應用程式掛載到頁面。 |
+| `frontend/src/auth/`、`investigations/`、`admin/` | 登入與 session 更新、報案表單與案件對話、管理員設定。共用元件放在 `shared/`。 |
+| `backend/run_api.py`、`backend/app.py` | 啟動 Waitress、註冊 Traefik 路由，以及組裝 Flask 應用程式。 |
+| `backend/investigator/routes/` | OAuth、程式索引、管理設定、案件與回合的 HTTP 入口。 |
+| `backend/investigator/` | 應用設定、站台連線、HTTP 日誌與 SQLite 初始化及升級。 |
+| `backend/investigator/investigations/` | 案件存取與調查流程。`runner.py` 執行 OpenCode 回合，`history.py` 同步歷程與用量。 |
+| `backend/investigator/workspace/` | 本機與 SSH 站台的案件工作目錄、Git 與唯讀查詢工具。Makefile 將遠端執行需要的腳本一併打包。 |
+
+Vite 將前端及素材建置到 `frontend/dist/`。原始碼服務與單檔執行檔使用同一份產物，支援多層 Traefik 子路徑。
 
 ## 建置與執行
 

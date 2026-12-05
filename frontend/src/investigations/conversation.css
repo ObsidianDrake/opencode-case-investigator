@@ -1,0 +1,93 @@
+.thinking-text { flex: none; min-width: 0; padding: 6px 12px; border-left: 2px solid var(--line); color: var(--muted); }
+.thinking-text button { padding: 3px 0; background: transparent; border: 0; font-weight: 650; }
+.thinking-full, .thinking-preview { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.thinking-full { max-height: min(28vh, 240px); overflow: auto; }
+.thinking-preview { max-height: 4.35em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+
+.quote-selection { position: fixed; z-index: 4; height: 34px; padding: 0 10px; font-size: 14px; color: var(--sheet); background: var(--ink); box-shadow: 0 2px 6px #332f2733; }
+.quote-selection:hover { background: var(--brick); }
+.markdown { white-space: normal; overflow-wrap: anywhere; line-height: 1.55; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown :is(h1,h2,h3,h4,h5,h6) { margin: .9em 0 .3em; font: 700 1.08em/1.35 var(--serif); }
+.markdown h1 { font-size: 1.35em; }
+.markdown h2 { font-size: 1.2em; }
+.markdown :is(p,ul,ol,pre,blockquote,table) { margin: .55em 0; }
+.markdown :is(ul,ol) { padding-inline-start: 1.6em; }
+.markdown code { font: .92em var(--mono); background: #eee6d6; padding: .1em .25em; border-radius: 3px; }
+.markdown pre { overflow-x: auto; padding: .7em; background: #eee6d6; border-radius: 4px; }
+.markdown pre code { padding: 0; white-space: pre; }
+.markdown .bash-block { --code-bg: #eee6d6; position: relative; min-width: 0; margin: .55em 0; }
+.markdown .bash-block pre { min-width: 0; margin: 0; padding: .65em .8em; background: var(--code-bg); }
+.markdown .bash-block code { display: block; width: max-content; padding-inline-end: 36px; }
+.markdown .copy-bash { position: absolute; z-index: 1; top: 3px; right: 3px; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; color: #645a48; background: var(--code-bg); }
+.copy-bash::before { content: ''; position: absolute; inset: 0 100% 0 auto; width: 22px; background: linear-gradient(to right, transparent, var(--code-bg)); pointer-events: none; }
+.markdown .copy-bash:is(:hover,:focus-visible) { background: #e0d4bd; color: var(--ink); }
+.copy-bash .check-shape, .copy-bash[data-result="success"] .copy-shape { display: none; }
+.copy-bash[data-result="success"] .check-shape { display: block; color: #38624a; }
+.copy-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.copy-bash[data-result="manual"] + .copy-status { top: 4px; right: 39px; width: auto; height: auto; clip-path: none; padding: 2px 6px; background: var(--sheet); font-size: .85em; }
+.markdown blockquote { padding-left: .8em; border-left: 3px solid var(--line); color: var(--muted); }
+.markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
+.markdown :is(th,td) { border: 1px solid var(--line); padding: .25em .55em; }
+.markdown a, .linked-text a { color: var(--brick); text-decoration: underline; }
+
+#case-controls:not([hidden]) { display: contents; }
+.thread-heading { position: relative; grid-area: heading; }
+.heading-toggle { position: absolute; top: 50%; right: 5px; transform: translateY(-50%); }
+.panel-toggle { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; flex: none; }
+.case-panel .panel-toggle { align-self: flex-end; }
+.reply-panel .panel-toggle { align-self: flex-start; }
+.thread-heading .hero, .compact-title { padding-right: 55px; }
+.compact-title { margin: 0; padding-block: 10px; font-size: 18px; }
+#thread {
+  width: 100%; display: grid; gap: 10px;
+  grid-template: "heading heading" auto "conversation reply" minmax(0, 1fr) / minmax(0, 1fr) auto;
+}
+.conversation { grid-area: conversation; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.reply-panel { grid-area: reply; display: flex; padding: 8px; border: 1px solid var(--line); overflow: auto; width: clamp(220px, 22vw, 340px); }
+.reply-panel:has([hidden]#reply-content) { width: auto; }
+#reply-content input { max-width: 100%; }
+@media (min-width: 761px) {
+  #workspace.cases-closed { grid-template-columns: auto minmax(0, 1fr); }
+  .cases-closed .case-panel { padding-inline: 6px; }
+}
+@media (max-width: 760px) {
+  #thread { position: relative; grid-template: "heading heading" auto "conversation reply" auto / minmax(0, 1fr) auto; }
+  .reply-panel:has(#reply-content:not([hidden])) { position: absolute; right: 0; top: 0; width: min(300px, 82vw); max-height: 65vh; z-index: 1; }
+  .case-panel > button[aria-expanded] { grid-column: 1 / -1; }
+}
+
+#reply-content:not([hidden]), #reply, #reply .draft {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+#reply textarea { flex: 1; min-height: 5rem; resize: none; }
+#reply .tools, #reply .draft-image { flex: none; }
+@media (max-width: 760px) {
+  .reply-panel:has(#reply-content:not([hidden])) { height: 65dvh; }
+}
+.case-row { position: relative; }
+.case-row:has(.case-actions) .case-link { padding-right: 42px; }
+.case-row .case-actions {
+  position: absolute; right: 4px; top: 4px; width: 34px; height: 32px;
+  display: grid; place-items: center; padding: 0; margin: 0;
+  opacity: 0; pointer-events: none; font-size: 20px;
+}
+.case-row:hover .case-actions, .case-row:focus-within .case-actions,
+.case-actions[aria-expanded=true] { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .case-row .case-actions { opacity: 1; pointer-events: auto; }
+}
+.case-menu {
+  position: fixed; z-index: 4; inset: auto; margin: 0; padding: 4px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--sheet);
+  box-shadow: 0 3px 12px #46351e33;
+}
+.case-menu button { margin: 0; }
+.case-menu button:last-child { color: var(--brick); }
+.rename-dialog { width: min(360px, 92vw); border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); padding: 20px; }
+.rename-dialog h2 { margin-top: 0; }
+.rename-dialog form > div { text-align: right; }

@@ -1,8 +1,13 @@
 """Compile literal tcsh query syntax into argument vectors. Never evaluate shell text."""
 import re
 
-from file_queries import FLAGS as FILE_COMMANDS, arguments, scoped_path
-from git_queries import FLAGS as GIT_COMMANDS, GitQueries, REV, repo_path
+# On investigation hosts these modules are installed beside the standalone runner.
+if __package__:
+    from .file_queries import FLAGS as FILE_COMMANDS, arguments, scoped_path
+    from .git_queries import FLAGS as GIT_COMMANDS, GitQueries, REV, repo_path
+else:
+    from file_queries import FLAGS as FILE_COMMANDS, arguments, scoped_path
+    from git_queries import FLAGS as GIT_COMMANDS, GitQueries, REV, repo_path
 
 TOKEN = re.compile(r"""[ \t]+|&&|\||'([^'\n\r]*)'|"([^"\n\r$!`]+)"|([\w./:@%+,=^~-]+)""")
 NUMBER = r"[0-9]{1,5}"

@@ -1,0 +1,141 @@
+import json
+import logging
+from pathlib import Path
+from urllib.parse import quote, urlencode
+
+from flask import Blueprint, abort, g, jsonify, request
+
+from ..investigations.case_store import can_manage_case, case, content, list_cases, locked_case, save_question
+from ..database import db
+from ..investigations.history import read_history, record_history, session_title, usage_summary
+from ..investigations.policy import CASE_PERMISSION_VERSION, case_permissions
+from ..runtime import runtime
+from ..investigations.turn_registry import turns
+from ..workspace.evidence import inspect_program, run_evidence
+from ..workspace.site_workspace import prepare_on_site, ssh_call
+
+logger = logging.getLogger(__name__)
+bp = Blueprint("cases", __name__)
+
+
+@bp.route("/api/cases", methods=["GET", "POST"])
+def cases():
+    service = runtime()
+    if request.method == "GET":
+        return jsonify(list_cases())
+    body, image = content(allow_image_only=True)
+    program = request.form.get("program", "")
+    mapping = db().execute(
+        """SELECT repo, branch, entry, skills, program_path, program_dirs, ssh_program_dirs
+           FROM programs WHERE name=?""", (program,),
+    ).fetchone()
+    if not mapping:
+        abort(400, "請先選取已登錄的程式。")
+    logger.info("Collecting run evidence program=%s", program)
+    site_name = request.form.get("site", service.sites[service.local_key]["name"] if len(service.sites) == 1 else "")
+    if site_name not in service.site_keys:
+        abort(400, "請選擇有效的執行主機。")
+    site = service.site_keys[site_name]
+    config = service.sites[site]
+    g.case_site = site_name
+    g.case_stage = "inspect"
+    raw = request.form.get("folder", "")
+    program_path = mapping["program_path"]
+    if "target" in config:
+        info = ssh_call(config, "inspect", folder=raw, program_path=program_path)
+        folder, logs = Path(info["folder"]), info["logs"]
+        program_dirs = json.loads(mapping["ssh_program_dirs"] or "{}").get(site, [])
+    else:
+        folder, logs = run_evidence(raw)
+        program_dirs = json.loads(mapping["program_dirs"] or "[]")
+        if program_path and len(service.sites) > 1:
+            inspect_program(program_path)
+    if program_path:
+        program_dirs.insert(0, str(Path(program_path).parent))
+    g.case_stage = "permissions"
+    permissions = case_permissions(json.loads(mapping["skills"]), folder, site)
+    filename = Path(program_path).name if program_path else program
+    g.case_stage = "prepare"
+    with prepare_on_site(config, folder, service.state, service.base, mapping[:3], filename, service.repository_token) as prepared:
+        workspace, revision = Path(prepared["workspace"]), prepared["revision"]
+        evidence = "本案程式：" + program + "\n執行目錄：" + str(folder)
+        if program_path:
+            evidence += "\n實際程式路徑：" + program_path
+        if mapping["repo"]:
+            source = prepared["source"]
+            evidence += "\n本案原始碼目錄：" + str(workspace / "source") + "\n版本 " + revision + "\n程式碼\n" + source
+        evidence += "\n執行紀錄\n" + logs
+        g.case_stage = "opencode_session"
+        sid = service.opencode(
+            "OpenCode create session", "/session?" + urlencode({"directory": str(folder)}),
+            {"permission": permissions}, site=site,
+        )["id"]
+        g.case_stage = "save_case"
+        with db():
+            cid = db().execute(
+                """INSERT INTO cases(owner, author, program, folder, summary, revision, sid, evidence,
+                                     workspace, session_directory, skills, site, gitea_repo, query_dirs,
+                                     native_gitea, usage_synced)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
+                (g.user["id"], g.user["login"], program, str(folder), body[:120], revision, sid, evidence,
+                 str(workspace), str(folder), mapping["skills"], site, mapping["repo"], json.dumps(program_dirs),
+                 CASE_PERMISSION_VERSION),
+            ).lastrowid
+            save_question(cid, program, body, image)
+    logger.info("Case created case=%d program=%s", cid, program)
+    return detail(cid), 201
+
+
+@bp.route("/api/cases/<int:cid>")
+def detail(cid):
+    row = case(cid)
+    records = db().execute(
+        """SELECT id, author, body, image, reasoning, needs_continuation
+           FROM messages WHERE cid=? ORDER BY id""", (cid,),
+    )
+    messages = [dict(message) for message in records]
+    title = row["session_title"]
+    if not title and any(m["author"] == "@agent" for m in messages):
+        title = session_title(row)
+    active = turns().get(cid)
+    turn_id = active["id"] if active else None
+    site_name = runtime().sites.get(row["site"], {}).get("name", row["site"])
+    return jsonify(
+        id=cid, sid=row["sid"], author=row["author"], program=row["program"], site=site_name,
+        folder=row["folder"], revision=row["revision"], session_title=title,
+        custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"],
+        can_reply=can_manage_case(row), active_turn=turn_id, token_usage=usage_summary(row),
+        messages=messages,
+    )
+
+
+@bp.route("/api/cases/<int:cid>", methods=["PATCH"])
+def rename_case(cid):
+    case(cid, write=True)
+    fields = request.get_json()
+    if not isinstance(fields, dict) or any(not isinstance(fields.get(k), str)
+            or len(fields[k]) > 200 for k in ("custom_title", "custom_subtitle")):
+        abort(400, "請填寫主標題與副標題，每欄最多 200 字。")
+    names = {key: fields[key].strip() or None for key in ("custom_title", "custom_subtitle")}
+    with db():
+        if not db().execute("UPDATE cases SET custom_title=?, custom_subtitle=? WHERE id=?",
+                            (names["custom_title"], names["custom_subtitle"], cid)).rowcount:
+            abort(404, "找不到此案件。")
+    return jsonify(names)
+
+
+@bp.route("/api/cases/<int:cid>", methods=["DELETE"])
+def delete_case(cid):
+    with locked_case(cid) as row, db():
+        if row["sid"]:
+            if row["usage_synced"] != row["usage_revision"]:
+                history = read_history(row)
+                if history is not None:
+                    record_history(row, history, row["usage_revision"])
+            query = urlencode({"directory": row["session_directory"] or row["workspace"]})
+            path = "/session/" + quote(row["sid"], safe="") + "?" + query
+            if runtime().opencode("OpenCode delete session", path, method="DELETE", timeout=15, site=row["site"]) is not True:
+                abort(502, "OpenCode 未確認刪除 session，案件已保留，請稍後重試。")
+        db().execute("DELETE FROM messages WHERE cid=?", (cid,))
+        db().execute("DELETE FROM cases WHERE id=?", (cid,))
+    return "", 204
