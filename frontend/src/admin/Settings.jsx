@@ -52,6 +52,7 @@ export default function Settings({ view, setView, sites, programs, changeProgram
       <button type="button" aria-pressed={view === 'admin'} disabled={busy} onClick={openPrograms}>管理程式索引</button>
       <button type="button" aria-pressed={view === 'model'} disabled={busy} onClick={openModelSettings}>模型與 Agent</button>
       <button type="button" aria-pressed={view === 'skills'} disabled={busy} onClick={() => setView('skills')}>Skills</button>
+      <button type="button" disabled={busy} onClick={() => location.assign('monitor')}>系統監測</button>
     </div>
     {view === 'admin' && <ProgramIndex status={status} searchRepos={searchRepos} loadSkills={loadSkills} programs={programs} busy={busy}
       save={(name, values) => changeProgram(name, { method: name ? 'PUT' : 'POST',

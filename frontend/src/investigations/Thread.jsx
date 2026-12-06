@@ -9,6 +9,17 @@ import QuoteSelection from './QuoteSelection';
 import { caseTitle, caseSubtitle } from './caseTitles';
 import hoppingScarecrow from '../../assets/scarecrow-hop.gif';
 
+const feedbackLabels = { resolved: '已解決', partial: '部分有幫助', unresolved: '未解決' };
+
+function CaseFeedback({ value, busy, onSave }) {
+  return <fieldset className="case-feedback" disabled={busy}>
+    <legend>案件回饋</legend>
+    {Object.entries(feedbackLabels).map(([outcome, label]) =>
+      <button key={outcome} type="button" aria-pressed={value === outcome}
+        onClick={() => onSave(value === outcome ? null : outcome)}>{label}</button>)}
+  </fieldset>;
+}
+
 function ThinkingText({ text }) {
   const [expanded, setExpanded] = useState(false);
   if (!text) return null;
@@ -21,7 +32,7 @@ function ThinkingText({ text }) {
   </div>;
 }
 
-export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, retry, reply, refresh, onError }) {
+export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, saveFeedback, retry, reply, refresh, onError }) {
   const [heroOpen, setHeroOpen] = useState(true);
   const running = Boolean(thinking || thread.active_turn);
   const [idleReplyOpen, setIdleReplyOpen] = useState(() => window.innerWidth > 760);
@@ -141,6 +152,8 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
       {pending
       ? !running && <button id="retry" disabled={busy} onClick={retry}>重新取得回覆</button>
       : <MessageForm draftKey={draftKey} draftRef={replyDraft} busy={busy || running} onSend={reply} onError={onError} />}
+      {thread.can_rate && !pending && !running &&
+        <CaseFeedback value={thread.feedback} busy={busy} onSave={saveFeedback} />}
       </div>
     </aside>}
   </section>;

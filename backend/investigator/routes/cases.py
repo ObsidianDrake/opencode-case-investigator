@@ -94,6 +94,8 @@ def detail(cid):
            FROM messages WHERE cid=? ORDER BY id""", (cid,),
     )
     messages = [dict(message) for message in records]
+    can_rate = row["owner"] == g.user["id"]
+    rating = db().execute("SELECT outcome FROM case_feedback WHERE cid=?", (cid,)).fetchone() if can_rate else None
     title = row["session_title"]
     if not title and any(m["author"] == "@agent" for m in messages):
         title = session_title(row)
@@ -105,8 +107,30 @@ def detail(cid):
         folder=row["folder"], revision=row["revision"], session_title=title,
         custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"],
         can_reply=can_manage_case(row), active_turn=turn_id, token_usage=usage_summary(row),
-        messages=messages,
+        messages=messages, can_rate=can_rate, feedback=rating["outcome"] if rating else None,
     )
+
+
+@bp.route("/api/cases/<int:cid>/feedback", methods=["PUT"])
+def save_feedback(cid):
+    with locked_case(cid) as row, db():
+        if row["owner"] != g.user["id"]:
+            abort(403, "只有案件建立者可以填寫成效回饋。")
+        fields = request.get_json()
+        if not isinstance(fields, dict) or "outcome" not in fields or fields["outcome"] not in (
+                None, "resolved", "partial", "unresolved"):
+            abort(400, "請選擇有效的回饋。")
+        latest = db().execute("SELECT author FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+        if not latest or latest["author"] != "@agent":
+            abort(409, "請等候查案回覆後再填寫回饋。")
+        outcome = fields["outcome"]
+        if outcome is None:
+            db().execute("DELETE FROM case_feedback WHERE cid=?", (cid,))
+        else:
+            db().execute("""INSERT INTO case_feedback(cid,user_id,outcome,updated_at) VALUES(?,?,?,strftime('%s','now'))
+                            ON CONFLICT(cid) DO UPDATE SET outcome=excluded.outcome, updated_at=excluded.updated_at""",
+                         (cid, g.user["id"], outcome))
+    return jsonify(feedback=outcome)
 
 
 @bp.route("/api/cases/<int:cid>", methods=["PATCH"])

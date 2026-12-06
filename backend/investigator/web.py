@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 
-from flask import Blueprint, g, jsonify, request, send_from_directory
+from flask import Blueprint, abort, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from .workspace.evidence import WorkspaceError
@@ -38,6 +38,13 @@ def error(err):
 @bp.route("/")
 def home():
     return send_from_directory(ASSETS, "index.html")
+
+
+@bp.get("/monitor")
+def monitor_page():
+    if not g.user["admin"]:
+        abort(403)
+    return home()
 
 
 @bp.route("/assets/<name>")

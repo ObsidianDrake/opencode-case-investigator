@@ -134,6 +134,31 @@ class CasesTests(ServiceFixture):
         result = self.api("PATCH", path, json=dict(custom_title="", custom_subtitle=""))
         self.assertEqual(result.json, dict(custom_title=None, custom_subtitle=None))
 
+    @patch("investigator.workspace.evidence.source_context", return_value=("revision", "source"))
+    @patch("investigator.upstream.remote", return_value={"id": "session"})
+    def test_optional_case_feedback(self, remote, source):
+        self.mapping()
+        self.user()
+        created = self.api("POST", "cases", data=dict(text="test", program="demo", folder=str(self.run))).json
+        path = "cases/%d" % created["id"]
+        def rate(outcome):
+            return self.api("PUT", path + "/feedback", json={"outcome": outcome})
+        self.assertIsNone(created["feedback"])
+        self.assertEqual(rate("resolved").status_code, 409)
+        remote.return_value = {"parts": [{"type": "text", "text": "answer"}]}
+        self.assertEqual(self.api("POST", path + "/turn").status_code, 204)
+        self.assertEqual(rate("typo").status_code, 400)
+        for outcome in ("partial", "resolved", None, "unresolved"):
+            self.assertEqual(rate(outcome).status_code, 200)
+            self.assertEqual(self.api("GET", path).json["feedback"], outcome)
+        for admin in (False, True):
+            self.user(2, admin)
+            self.assertFalse(self.api("GET", path).json["can_rate"])
+            self.assertEqual(rate("resolved").status_code, 403)
+        self.user()
+        self.assertEqual(self.api("POST", path + "/turn", data={"text": "再問"}).status_code, 204)
+        self.assertEqual(self.api("GET", path).json["feedback"], "unresolved")
+
     def test_clone_pins_each_case_revision(self):
         repo = self.root/"repos"/"samples"/"demo.git"
         repo.mkdir(parents=True)
