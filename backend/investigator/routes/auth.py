@@ -88,7 +88,7 @@ def authenticated():
 def guard():
     service = runtime()
     g.started = time.monotonic()
-    if request.path.startswith(service.prefix + "/api/"):
+    if request.path.startswith(service.prefix + "/api/") or request.endpoint == "web.monitor_page":
         if not session.get("user"):
             abort(401)
         if not internal_email(session.get("email"), service.domains, service.excluded):

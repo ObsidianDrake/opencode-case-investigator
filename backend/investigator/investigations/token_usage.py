@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS usage_prompts (
 CREATE TABLE IF NOT EXISTS usage_steps (
     cid INTEGER NOT NULL, assistant_id TEXT NOT NULL, prompt_id TEXT, total_tokens INTEGER, completed INTEGER NOT NULL,
     PRIMARY KEY (cid, assistant_id));
+CREATE INDEX IF NOT EXISTS usage_question_time ON usage_questions(asked_at);
+CREATE INDEX IF NOT EXISTS usage_prompt_question ON usage_prompts(cid, question_id);
+CREATE INDEX IF NOT EXISTS usage_step_prompt ON usage_steps(cid, prompt_id);
 """
 
 

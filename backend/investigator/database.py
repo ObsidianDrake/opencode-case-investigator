@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS repository_sessions(
 CREATE TABLE IF NOT EXISTS programs(name TEXT PRIMARY KEY, repo TEXT, branch TEXT, entry TEXT);
 {CASES_TABLE}
 {token_usage.SCHEMA}
+CREATE TABLE IF NOT EXISTS case_feedback (
+    cid INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK(outcome IN ('resolved', 'partial', 'unresolved')),
+    updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, cid INTEGER, author TEXT, body TEXT, image TEXT);
 CREATE INDEX IF NOT EXISTS thread ON messages(cid,id);
 """

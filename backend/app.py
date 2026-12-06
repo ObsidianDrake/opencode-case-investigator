@@ -4,7 +4,7 @@ from flask import Flask
 
 from investigator import web
 from investigator.database import init_database
-from investigator.routes import admin, auth, cases, programs, turns
+from investigator.routes import admin, auth, cases, monitor, programs, turns
 from investigator.runtime import Runtime
 from investigator.settings import load_settings
 from investigator.investigations.turn_registry import TurnRegistry
@@ -25,6 +25,6 @@ def create_app(cfg=None):
         PERMANENT_SESSION_LIFETIME=12 * 60 * 60,
     )
     init_database(app, config)
-    for blueprint in (web.bp, auth.bp, admin.bp, programs.bp, cases.bp, turns.bp):
+    for blueprint in (web.bp, auth.bp, admin.bp, monitor.bp, programs.bp, cases.bp, turns.bp):
         app.register_blueprint(blueprint, url_prefix=config.prefix)
     return app

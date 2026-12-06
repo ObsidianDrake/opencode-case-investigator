@@ -79,6 +79,7 @@ export default function App() {
       setCases(list);
       setPrograms(mappings);
       setUser(me);
+      if (me.admin && new URLSearchParams(location.search).get('view') === 'settings') setView('admin');
       const requested = new URLSearchParams(location.search).get('case');
       if (requested !== null) {
         const selected = list.find(item => item.sid === requested);
@@ -164,6 +165,14 @@ export default function App() {
     return switchView('intake');
   }
 
+  function saveFeedback(id, outcome) {
+    return act(async () => {
+      const { feedback } = await api('cases/' + id + '/feedback', { method: 'PUT',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outcome }) });
+      setThread(current => current?.id === id ? { ...current, feedback } : current);
+    });
+  }
+
   function renameCase(id, values) {
     return act(async () => {
       const names = await api('cases/' + id, { method: 'PATCH',
@@ -194,7 +203,7 @@ export default function App() {
             <MessageForm draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
           </section>
           {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
-            refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
+            saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
         </article>
       </div>}
     </main>
