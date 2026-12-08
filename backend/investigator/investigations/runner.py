@@ -57,15 +57,17 @@ def send_until_complete(row, question_id, payload, active, resume):
             timestamp = ((time.time_ns() // 1_000_000) << 12) & 0xffffffffffff
             message_id = "msg_%012x%s" % (timestamp, uuid.uuid4().hex[:14])
             with db():
-                db().execute("INSERT INTO usage_prompts VALUES (?, ?, ?)", (cid, message_id, question_id))
+                db().execute("INSERT INTO usage_prompts(cid,prompt_id,question_id) VALUES (?, ?, ?)", (cid, message_id, question_id))
                 db().execute("UPDATE cases SET usage_revision=usage_revision+1 WHERE id=?", (cid,))
                 active["usage_revision"] = case(cid)["usage_revision"]
             active["message_id"] = payload["messageID"] = message_id
             active["sending"] = True
         try:
+            started = time.monotonic_ns()
             result = runtime().opencode("OpenCode send message case=%d" % cid,
                               "/session/" + row["sid"] + "/message?" + urlencode({"directory": row["session_directory"] or row["workspace"]}),
                               payload.copy(), timeout=None, site=row["site"])
+            elapsed_ms = (time.monotonic_ns() - started) // 1_000_000
         except ServiceUnavailable:
             update_reasoning(row, active)
             with active["lock"]:
@@ -78,6 +80,9 @@ def send_until_complete(row, question_id, payload, active, resume):
         if isinstance(result, dict):
             with db():
                 token_usage.store_steps(db(), cid, [result])
+                if not active["stopped"].is_set() and not result.get("info", {}).get("error") and isinstance(result.get("parts"), list):
+                    db().execute("UPDATE usage_prompts SET elapsed_ms=? WHERE cid=? AND prompt_id=?",
+                                 (elapsed_ms, cid, message_id))
         if active["stopped"].is_set():
             update_reasoning(row, active)
             break
