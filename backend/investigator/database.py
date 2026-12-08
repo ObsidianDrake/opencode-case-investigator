@@ -58,6 +58,9 @@ def init_database(app, config):
                 db.execute(f"INSERT INTO cases({columns}) SELECT {columns} FROM cases_before_share_links")
                 db.execute("DROP TABLE cases_before_share_links")
 
+            if "elapsed_ms" not in {c[1] for c in db.execute("PRAGMA table_info(usage_prompts)")}:
+                db.execute("ALTER TABLE usage_prompts ADD COLUMN elapsed_ms INTEGER")
+
             existing = {c[1]: c for c in db.execute("PRAGMA table_info(cases)")}
             if "usage_revision" not in existing:
                 db.execute("ALTER TABLE cases ADD COLUMN usage_revision INTEGER NOT NULL DEFAULT 0")

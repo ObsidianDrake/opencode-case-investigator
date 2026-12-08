@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS usage_questions (
     cid INTEGER NOT NULL, question_id INTEGER NOT NULL, user_id INTEGER, login TEXT NOT NULL,
     program TEXT, asked_at INTEGER, PRIMARY KEY (cid, question_id));
 CREATE TABLE IF NOT EXISTS usage_prompts (
-    cid INTEGER NOT NULL, prompt_id TEXT NOT NULL, question_id INTEGER NOT NULL,
+    cid INTEGER NOT NULL, prompt_id TEXT NOT NULL, question_id INTEGER NOT NULL, elapsed_ms INTEGER,
     PRIMARY KEY (cid, prompt_id));
 CREATE TABLE IF NOT EXISTS usage_steps (
     cid INTEGER NOT NULL, assistant_id TEXT NOT NULL, prompt_id TEXT, total_tokens INTEGER, completed INTEGER NOT NULL,
@@ -87,7 +87,7 @@ def match_history_prompts(db, case, history, continuation):
         elif first != continuation and not automatic:
             previous = None
         if prompt and previous is not None:
-            db.execute("INSERT OR IGNORE INTO usage_prompts VALUES (?, ?, ?)", (cid, prompt, previous))
+            db.execute("INSERT OR IGNORE INTO usage_prompts(cid,prompt_id,question_id) VALUES (?, ?, ?)", (cid, prompt, previous))
 
 
 def summary(db, cid):

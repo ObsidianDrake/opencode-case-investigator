@@ -53,6 +53,7 @@ class UsageTests(ServiceFixture):
         self.assertEqual(self.api("GET", path+"/usage").json["total"], 62)
         self.assertEqual(self.api("DELETE", path).status_code, 204)
         with sqlite3.connect(self.root/"state"/"cases.sqlite") as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage_prompts WHERE elapsed_ms >= 0").fetchone()[0], 3)
             usage = db.execute("""SELECT q.user_id, q.login, q.program, q.asked_at IS NOT NULL,
                                          COUNT(DISTINCT q.question_id), COUNT(DISTINCT p.prompt_id), SUM(s.total_tokens)
                                   FROM usage_questions q JOIN usage_prompts p USING(cid, question_id)

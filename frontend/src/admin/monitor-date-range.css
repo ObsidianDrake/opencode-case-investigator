@@ -1,0 +1,23 @@
+.mon-date-picker { margin:4px 0 18px; }
+.mon-range-toolbar,.mon-range-toolbar>div,.mon-month-head,.mon-calendar-footer { display:flex; align-items:center; gap:10px; }
+.mon-range-toolbar { justify-content:space-between; padding:14px 20px; border:1px solid var(--edge); border-radius:16px; background:#211f28; }
+.mon-range-toolbar strong { font-size:17px; }
+.mon-date-picker button,.mon-month-head select { color:#f6f2f7; background:#2b2832; border:1px solid #514b59; border-radius:8px; padding:7px 12px; font:inherit; }
+.mon-date-picker button:enabled:is(:hover,:focus-visible) { background:#3c3744; color:white; }
+.mon-range-toolbar button[aria-expanded] { min-width:270px; letter-spacing:.035em; }
+.mon-date-picker .mon-range-apply,.mon-date-picker .mon-range-apply:enabled:is(:hover,:focus-visible) { background:#a3ecd2; color:#122b23; font-weight:650; }
+.mon-date-picker button:disabled { opacity:.35; cursor:default; }
+#mon-calendar { width:min(728px,100%); box-sizing:border-box; margin:10px 0 0 auto; padding:20px; border:1px solid #554d5e; border-radius:18px; background:linear-gradient(130deg,#2a2630,#201e26); box-shadow:0 15px 45px #0004; }
+.mon-months { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.mon-month+.mon-month { border-left:1px solid var(--edge); padding-left:20px; }
+.mon-month-head { margin-bottom:15px; }
+.mon-month-head select { width:auto; margin:0; }
+.mon-month-head button { margin-left:auto; }
+.mon-month-grid { display:grid; grid-template-columns:repeat(7,1fr); row-gap:4px; text-align:center; }
+.mon-month-grid small { padding-bottom:6px; }
+.monitor .mon-month-grid .mon-day { position:relative; height:34px; padding:0; border:0; border-radius:6px; background:transparent; color:#f6f2f7; }
+.monitor .mon-month-grid .inside { background:#2b463e; color:#f4fff9; border-radius:0; }
+.monitor .mon-month-grid .edge { background:#a3ecd2; color:#112d23; font-weight:750; }
+.monitor .mon-month-grid button:enabled:is(:hover,:focus-visible) { box-shadow:inset 0 0 0 1px var(--mint); }
+.mon-day[aria-current=date]::after { content:""; position:absolute; bottom:3px; left:calc(50% - 2px); width:4px; height:4px; border-radius:50%; background:currentColor; }
+.mon-calendar-footer { justify-content:space-between; margin-top:18px; padding-top:12px; border-top:1px solid var(--edge); color:var(--muted); font-size:13px; }
