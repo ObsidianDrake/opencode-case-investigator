@@ -56,7 +56,7 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
   }
 
   function draftKeyDown(event) {
-    if (event.key !== 'Enter' || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     event.preventDefault();
     if (!busy && !event.repeat) event.currentTarget.form.requestSubmit();
@@ -134,9 +134,9 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
         }} />
       </label>
       <span className="draft-send">
-        <button type="submit" className="primary" disabled={busy} aria-keyshortcuts="Shift+Enter"
+        <button type="submit" className="primary" disabled={busy} aria-keyshortcuts="Enter"
           aria-describedby={intake ? 'intake-send-hint' : 'reply-send-hint'}>{intake ? '開始調查 ↗' : '送出 ↑'}</button>
-        <span role="tooltip" id={intake ? 'intake-send-hint' : 'reply-send-hint'}>Shift + Enter 送出訊息</span>
+        <span role="tooltip" id={intake ? 'intake-send-hint' : 'reply-send-hint'}>Shift+Enter 換行輸入</span>
       </span>
     </div>
   </form>;
