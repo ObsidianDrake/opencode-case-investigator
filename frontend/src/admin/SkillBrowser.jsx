@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import GlideSelect from './glide-select/GlideSelect';
 import Markdown from '../shared/Markdown';
 
 export default function SkillBrowser({ sites, api }) {
@@ -29,9 +30,11 @@ export default function SkillBrowser({ sites, api }) {
   return <section className="skill-browser">
     <div className="skill-toolbar">
       <h2>已載入的 Skills</h2>
-      <label>執行主機<select value={site} onChange={e => reload(e.target.value)}>
-        {sites.map(name => <option key={name}>{name}</option>)}
-      </select></label>
+      <div className="skill-host"><span>執行主機</span>
+        {sites.length > 1 ? <GlideSelect options={sites} value={site} onChange={reload} ariaLabel="執行主機"
+          align="right" menuWidth={230} surfaceColor="#342b3c" highlightColor="#564260" accentColor="#dcc3ed" />
+          : <strong className="skill-host-name">{site}</strong>}
+      </div>
       <button type="button" onClick={() => reload(site)}>重新讀取</button>
     </div>
     {active ? <div className="skill-layout">
@@ -45,6 +48,6 @@ export default function SkillBrowser({ sites, api }) {
         {active.location && <div className="skill-path">{active.location}</div>}
         {active.content?.trim() ? <Markdown text={active.content} /> : <p role="status">OpenCode 未提供這個 Skill 的正文。</p>}
       </section>
-    </div> : <p className="skill-status" role="status">{error || (skills ? '此主機尚未載入任何 Skill。' : '正在讀取 Skills…')}</p>}
+    </div> : <p className="skill-status" data-pending={!skills && !error ? true : undefined} role="status">{error || (skills ? '此主機尚未載入任何 Skill。' : '正在讀取 Skills…')}</p>}
   </section>;
 }

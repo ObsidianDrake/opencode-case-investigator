@@ -4,7 +4,7 @@ import PanelToggle from '../shared/PanelToggle';
 import RenameCase from './RenameCase';
 import { caseTitle, caseSubtitle } from './caseTitles';
 
-export default function CaseSidebar({ cases, threadId, inThread, busy, open, onToggle,
+export default function CaseSidebar({ inInvestigation, cases, threadId, loadingCase, inThread, busy, open, onToggle,
   startInvestigation, openCase, renameCase, deleteCase, onError }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState(null);
@@ -58,14 +58,15 @@ export default function CaseSidebar({ cases, threadId, inThread, busy, open, onT
   return <aside className="case-panel">
     {renaming && <RenameCase item={renaming} busy={busy} close={() => setRenaming(null)}
       save={async (id, values) => { if (await renameCase(id, values)) setRenaming(null); }} />}
-    {inThread && <PanelToggle side="left" open={open} controls="case-controls" label="案件列表"
+    {inInvestigation && open && <div className="intake-brand">DRC查案Agent</div>}
+    {inInvestigation && <PanelToggle side="left" open={open} controls="case-controls" label="案件列表"
       onClick={onToggle} />}
-    <div id="case-controls" hidden={inThread && !open}>
+    <div id="case-controls" hidden={inInvestigation && !open}>
     <button id="new" disabled={busy} onClick={startInvestigation}>＋ 建立案件</button>
     <input id="case-search" type="search" aria-label="搜尋案件對話" placeholder="搜尋程式名稱或對話標題"
       value={query} onChange={e => setQuery(e.target.value)} />
     <h2>案件對話</h2><nav id="cases">{visible.map(c => <div className="case-row" key={c.id}><button className="case-link" disabled={busy}
-      aria-current={inThread && threadId === c.id} onClick={() => openCase(c)}>
+      aria-current={inThread && threadId === c.id} aria-busy={loadingCase === c.id} onClick={() => openCase(c)}>
       <strong>{caseTitle(c)}</strong><span>{caseSubtitle(c)}</span>
     </button>
     {!!c.can_manage && <>

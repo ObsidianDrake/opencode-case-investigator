@@ -1,11 +1,24 @@
+import CircuitField from './CircuitField';
+import StarBorder from './star-border/StarBorder';
+
+import DecryptedText from './DecryptedText';
+
 export default function Login() {
-  return <section id="login" aria-labelledby="login-title"><div className="login-stage">
+  return <section id="login" aria-labelledby="login-title">
+    <CircuitField />
     <div className="login-copy">
-      <p className="login-label"><span aria-hidden="true" />AI 查案助手</p>
-      <h1 id="login-title">城堡還在走，<br /><em>哪裡鬆了？</em></h1>
-      <p className="login-intro">程式跑起來怪怪的？描述你看到的現象，或貼上截圖。查案助手會陪你循著線索，一步步找出原因。</p>
-      <a className="login-button" href={'auth/login' + location.search}>使用 Gitea 登入<span aria-hidden="true">→</span></a>
+      <h1 id="login-title">
+        <DecryptedText text="DRC查案Agent" animateOn="inViewHover" sequential speed={84} />
+      </h1>
+      <p className="login-intro">
+        <DecryptedText text="描述異常或貼上截圖，一起找出程式出錯的原因。" animateOn="inViewHover"
+          sequential speed={58} initialDelay={588} />
+      </p>
+      <StarBorder as="a" className="login-button" href={'auth/login' + location.search}
+        color="#c8ffeb" trailColor="#61dcba" borderColor="#548f7d" backgroundColor="#152c25"
+        textColor="#e9fff6" radius={8} thickness={1.5}>
+        使用 Gitea 登入<span aria-hidden="true">→</span>
+      </StarBorder>
     </div>
-    <div className="login-art" role="img" aria-label="拼著鐵板與老屋的移動城堡正邁步穿過草地，路旁站著一個小稻草人。" />
-  </div></section>;
+  </section>;
 }

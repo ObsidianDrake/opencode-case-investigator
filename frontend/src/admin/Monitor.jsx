@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import api from '../api';
 import MonitorDateRange from './MonitorDateRange';
-import ElectricLogo from './ElectricLogo';
-import reactBitsLogo from '../../assets/react-bits-logo-small.svg';
+import { createPortal } from 'react-dom';
 import './monitor.css';
 
 const fmt = n => n.toLocaleString('zh-TW');
@@ -378,7 +377,7 @@ function CircleLoader({ active, ready, label }) {
   </div>;
 }
 
-export default function Monitor() {
+export default function Monitor({ inlineLoading, headingDetails, headingActions }) {
   const [metric,setMetric] = useState('time');
   const [rankLimit,setRankLimit] = useState(5);
   const [requestedPeriod,setRequestedPeriod]=useState(null);
@@ -439,11 +438,12 @@ export default function Monitor() {
   }
   const showReport = !choosingDates && !editedDates;
   const rangeLabel = period==='custom' ? '自訂區間' : periodOptions.find(([key])=>key===period).slice(1).join(' ');
-  return <main className="monitor"><div className="mon-wrap">
-    <div className="mon-top"><strong>DRC 查案助手</strong>　/　<a href="./?view=settings">回到一般設定</a></div>
-    <div className="mon-line mon-heading"><div><h1><ElectricLogo src={reactBitsLogo} />系統監測</h1>{showReport && data && <small>{dateFormat.format(stamp(data.start))} — {dateFormat.format(stamp(data.end-1))} · 更新於 {timeFormat.format(stamp(data.updated))}</small>}
-      {showReport && data && showLoader && <small className="mon-updating" role="status">正在更新{rangeLabel}…</small>}</div>
-      <div className="mon-period-actions">
+  return <>
+    {headingDetails && showReport && data && createPortal(<>
+      <small>{dateFormat.format(stamp(data.start))} — {dateFormat.format(stamp(data.end-1))} · 更新於 {timeFormat.format(stamp(data.updated))}</small>
+      {showLoader && <small className="mon-updating" role="status">正在更新{rangeLabel}…</small>}
+    </>, headingDetails)}
+    {headingActions && createPortal(<>
         <div className="mon-tabs" role="group" aria-label="監測時間範圍">
           {periodOptions.map(([key,label,unit])=><button key={key} aria-pressed={period===key} onClick={()=>choosePeriod(key)}>
             {unit ? <><b>{label}</b> {unit}</> : label}
@@ -454,7 +454,7 @@ export default function Monitor() {
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 0-2.4 5.7M20 12a8 8 0 0 0-2.4-5.7"/></svg>
           重新整理
         </button>
-      </div></div>
+    </>, headingActions)}
     {period==='custom' && bounds?.from && <MonitorDateRange bounds={bounds} dates={dates}
       onChange={next=>{setDates(next);setError('');}}
       onApply={()=>{
@@ -467,6 +467,10 @@ export default function Monitor() {
     {showReport && data && <div aria-busy={loading} inert={loading || Boolean(error)}>
       <Dashboard key={data.viewKey} metric={metric} setMetric={setMetric} data={data} rankLimit={rankLimit} setRankLimit={setRankLimit} reload={reload}/>
     </div>}
-    <CircleLoader active={showReport && !data && showLoader && !error} ready={Boolean(showReport && data)} label={rangeLabel}/>
-  </div></main>;
+    {inlineLoading
+      ? showReport && !data && showLoader && !error && <div className="mon-inline-load mon-loader-content" role="status">
+          <span className="mon-load-ring" aria-hidden="true" />正在載入{rangeLabel}的用量
+        </div>
+      : <CircleLoader active={showReport && !data && showLoader && !error} ready={Boolean(showReport && data)} label={rangeLabel}/>}
+  </>;
 }

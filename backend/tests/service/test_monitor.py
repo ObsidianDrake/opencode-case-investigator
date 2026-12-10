@@ -6,13 +6,31 @@ from .fixture import ServiceFixture
 
 
 class MonitorTests(ServiceFixture):
+    def test_settings_category_routes(self):
+        categories = ["/setting/" + slug for slug in ("program-catalog", "model-agent", "skills", "monitor")]
+        protected_pages = ["/setting", "/setting/", "/monitor", *categories]
+        for path in protected_pages:
+            response = self.client.get(self.prefix + path)
+            self.assertEqual((response.status_code, response.location), (302, self.prefix + "/"))
+        self.user()
+        for path in protected_pages:
+            self.assertEqual(self.client.get(self.prefix + path).status_code, 403)
+        self.user(admin=True)
+        for path in categories:
+            page = self.client.get(self.prefix + path)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(f'<base href="{self.prefix}/">', page.get_data(as_text=True))
+        for old in ("/setting", "/setting/", "/?view=settings", "/monitor"):
+            target = "/setting/monitor" if old == "/monitor" else "/setting/program-catalog"
+            move = self.client.get(self.prefix + old)
+            self.assertEqual((move.status_code, move.location), (302, self.prefix + target))
+        self.assertEqual(self.client.get(self.prefix + "/setting/missing").status_code, 404)
+
     def test_monitor_access_and_attribution(self):
         path = "admin/monitor"
-        for url in (self.prefix + "/monitor", self.prefix + "/api/" + path):
-            self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.api("GET", path).status_code, 401)
         self.user()
-        for url in (self.prefix + "/monitor", self.prefix + "/api/" + path):
-            self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.api("GET", path).status_code, 403)
         now = int(time.time())
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as conn:
             conn.executemany("INSERT INTO usage_questions VALUES (1,?,?,?,?,?)",
@@ -23,7 +41,6 @@ class MonitorTests(ServiceFixture):
             conn.execute("UPDATE usage_prompts SET elapsed_ms=CASE prompt_id WHEN 'a' THEN 1200 ELSE 800 END")
             conn.execute("INSERT INTO case_feedback VALUES(1,1,'resolved',?)", (now,))
         self.user(admin=True)
-        self.assertEqual(self.client.get(self.prefix + "/monitor").status_code, 200)
         report = self.api("GET",path).json
         self.assertEqual(report["undated_tokens"],23)
         rows = {row["login"]:row for row in report["rows"]}

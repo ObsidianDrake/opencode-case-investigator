@@ -3,7 +3,8 @@ import sys
 import time
 from pathlib import Path
 
-from flask import Blueprint, abort, g, jsonify, request, send_from_directory
+from flask import Blueprint, g, jsonify, redirect, request, send_from_directory, url_for
+from markupsafe import escape
 from werkzeug.exceptions import HTTPException
 
 from .workspace.evidence import WorkspaceError
@@ -37,14 +38,26 @@ def error(err):
 
 @bp.route("/")
 def home():
+    if request.args.get("view") == "settings":
+        return redirect(url_for("web.settings_section", section="program-catalog"))
     return send_from_directory(ASSETS, "index.html")
 
 
 @bp.get("/monitor")
-def monitor_page():
-    if not g.user["admin"]:
-        abort(403)
-    return home()
+def legacy_monitor():
+    return redirect(url_for("web.settings_section", section="monitor"))
+
+
+@bp.get("/setting", strict_slashes=False)
+def settings_page():
+    return redirect(url_for("web.settings_section", section="program-catalog"))
+
+
+@bp.get('/setting/<any("program-catalog","model-agent",skills,monitor):section>')
+def settings_section(section):
+    html = (ASSETS / "index.html").read_text(encoding="utf-8")
+    base = escape(url_for("web.home"))
+    return html.replace("<head>", f'<head><base href="{base}">', 1)
 
 
 @bp.route("/assets/<name>")

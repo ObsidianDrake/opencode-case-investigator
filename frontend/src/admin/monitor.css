@@ -1,4 +1,4 @@
-.monitor { --mint:#8af0ce; --amber:#edbf82; --muted:#b9b1c3; --edge:#403748; color-scheme:dark; min-height:100vh; background:radial-gradient(ellipse at 40% -25%,#36253e 0,transparent 61%),#111016; color:#f4f0ed; font:14px/1.55 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+.monitor, .settings-page { --mint:#8af0ce; --amber:#edbf82; --muted:#b9b1c3; --edge:#403748; color-scheme:dark; min-height:100vh; background:radial-gradient(ellipse at 40% -25%,#36253e 0,transparent 61%),#111016; color:#f4f0ed; font:14px/1.55 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
 .mon-wrap { width:min(1328px,93%); margin:auto; padding:0 0 32px; }
 .monitor :is(h1,h2,p,ol) { margin:0; }
 .monitor h2 { font:650 17px/1.4 system-ui,sans-serif; }

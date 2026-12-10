@@ -18,7 +18,7 @@ for attempt in {1..30}; do
     if ! kill -0 "$service_pid" 2>/dev/null; then cat service.log; exit 1; fi
     sleep 1
 done
-if ! grep -q 'DRC查案助手' index.html; then cat service.log; exit 1; fi
+if ! grep -Fq '<title>DRC查案Agent</title>' index.html; then cat service.log; exit 1; fi
 script=$(sed -n 's/.*src="\.\/\(assets\/[^"]*\.js\)".*/\1/p' index.html)
 test -n "$script"
 curl -fsS "$base/$script" -o app.js

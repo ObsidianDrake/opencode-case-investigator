@@ -2,14 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import api from './api';
 import Login from './auth/Login';
 import useSessionRefresh from './auth/useSessionRefresh';
-import Settings from './admin/Settings';
 import CaseSidebar from './investigations/CaseSidebar';
 import MessageForm, { draftKeyFor } from './investigations/MessageForm';
+import IntakeThemePicker from './investigations/IntakeThemePicker';
 import Thread from './investigations/Thread';
 import Header from './shared/Header';
-import Hero from './shared/Hero';
+import './investigations/intake-shell.css';
+
+const intakeThemes = { slate: '霧藍', sage: '鼠尾草綠', sand: '暖砂', graphite: '石墨黑' };
+const themeKey = 'case-investigator.intake-theme';
 
 export default function App() {
+  const [intakeTheme, setIntakeTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem(themeKey);
+      if (Object.hasOwn(intakeThemes, saved)) return saved;
+    } catch { /* Storage may be unavailable in a private browser. */ }
+    return 'slate';
+  });
+
+  function changeIntakeTheme(theme) {
+    setIntakeTheme(theme);
+    try { localStorage.setItem(themeKey, theme); }
+    catch { /* The selection still applies for this visit. */ }
+  }
+
   const [user, setUser] = useState(undefined);
   const [cases, setCases] = useState([]);
   const [programs, setPrograms] = useState([]);
@@ -20,17 +37,26 @@ export default function App() {
   const pendingTurns = useRef(new Set());
   const caseListVersion = useRef(0);
   const selectedCase = useRef(null);
+  const caseRequest = useRef(null);
+  const [loadingCase, setLoadingCase] = useState(null);
   const detailVersion = useRef(0);
   const [status, setStatus] = useState('');
   const locked = useRef(false);
 
   useSessionRefresh(user, caseListVersion, setCases, setUser, setStatus);
 
-  async function act(work) {
+  function cancelCaseRequest() {
+    caseRequest.current?.abort();
+    caseRequest.current = null;
+    setLoadingCase(null);
+  }
+
+  async function act(work, { pendingMessage = '處理中…' } = {}) {
     if (locked.current) return false;
+    cancelCaseRequest();
     locked.current = true;
     setBusy(true);
-    setStatus('處理中…');
+    setStatus(pendingMessage);
     try {
       await work();
       setStatus('');
@@ -55,21 +81,48 @@ export default function App() {
     }
   }
 
+  function updateCaseTitle(id, title) {
+    caseListVersion.current++;
+    setCases(list => list.map(c => c.id === id ? { ...c, session_title: title } : c));
+  }
+
   async function refreshCase(id) {
     const version = selectedCase.current === id ? ++detailVersion.current : null;
     const data = await api('cases/' + id);
     if (selectedCase.current === id && version === detailVersion.current) setThread({ ...data, id });
-    caseListVersion.current++;
-    setCases(list => list.map(c => c.id === id ? { ...c, session_title: data.session_title } : c));
+    updateCaseTitle(id, data.session_title);
     return data;
   }
 
-  async function openCase(item, replace = false) {
-    const id = item.id;
+  function showCase(item, data, replace) {
+    detailVersion.current++;
     setCaseUrl(item, replace);
-    setThread(current => current?.id === id ? current : null);
+    setThread({ ...data, id: item.id });
     setView('thread');
-    await refreshCase(id);
+    updateCaseTitle(item.id, data.session_title);
+  }
+
+  async function openCase(item, fromHistory = false) {
+    caseRequest.current?.abort();
+    const request = new AbortController();
+    caseRequest.current = request;
+    setLoadingCase(item.id);
+    setStatus('');
+    try {
+      const data = await api('cases/' + item.id, { signal: request.signal });
+      if (request.signal.aborted) return;
+      showCase(item, data, fromHistory);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (error.status === 401) setUser(null);
+      else if (fromHistory) setCaseUrl(view === 'thread' ? thread : null, true);
+      setStatus(error.message);
+    } finally {
+      if (caseRequest.current === request) {
+        caseRequest.current = null;
+        setLoadingCase(null);
+      }
+    }
   }
 
   useEffect(() => {
@@ -78,19 +131,42 @@ export default function App() {
       const [list, mappings] = await Promise.all([api('cases'), api('programs')]);
       setCases(list);
       setPrograms(mappings);
-      setUser(me);
-      if (me.admin && new URLSearchParams(location.search).get('view') === 'settings') setView('admin');
       const requested = new URLSearchParams(location.search).get('case');
-      if (requested !== null) {
-        const selected = list.find(item => item.sid === requested);
-        if (!selected) throw new Error('找不到此案件，請確認分享網址。');
-        await openCase(selected, true);
+      try {
+        if (requested !== null) {
+          const selected = list.find(item => item.sid === requested);
+          if (!selected) throw new Error('找不到此案件，請確認分享網址。');
+          const data = await api('cases/' + selected.id);
+          showCase(selected, data, true);
+        }
+      } finally {
+        setUser(me);
       }
-    });
-    const restorePage = () => location.reload();
+    }, { pendingMessage: '' });
+  }, []);
+
+  useEffect(() => {
+    const restorePage = () => {
+      if (!user || locked.current) { location.reload(); return; }
+      const query = new URLSearchParams(location.search);
+      const sid = query.get('case');
+      if (sid !== null) {
+        const item = cases.find(c => c.sid === sid);
+        if (item) { void openCase(item, true); return; }
+        // Refresh the list for a history entry missing from the current session.
+        location.reload();
+        return;
+      }
+      cancelCaseRequest();
+      setStatus('');
+      setCaseUrl(null, true);
+      setView('intake');
+    };
     window.addEventListener('popstate', restorePage);
     return () => window.removeEventListener('popstate', restorePage);
-  }, []);
+  }, [user, cases, thread, view]);
+
+  useEffect(() => () => caseRequest.current?.abort(), [user]);
 
   async function turn(id, body) {
     if (pendingTurns.current.has(id)) return false;
@@ -151,14 +227,7 @@ export default function App() {
   }
 
   function switchView(next) {
-    return act(async () => { setPrograms(await api('programs')); setCaseUrl(null); setView(next); });
-  }
-
-  function changeProgram(name, options) {
-    return act(async () => {
-      await api('programs' + (name ? '?name=' + encodeURIComponent(name) : ''), options);
-      setPrograms(await api('programs'));
-    });
+    return act(async () => { setPrograms(await api('programs')); setCaseUrl(null); setView(next); }, { pendingMessage: '' });
   }
 
   function startInvestigation() {
@@ -183,23 +252,23 @@ export default function App() {
     });
   }
 
-  const inSettings = ['admin', 'model', 'skills'].includes(view);
   const currentCase = cases.find(c => c.id === thread?.id);
+  const inInvestigation = view === 'intake' || view === 'thread';
+  const header = <Header inInvestigation={inInvestigation} inThread={view === 'thread'} themePicker={inInvestigation && <IntakeThemePicker
+      themes={intakeThemes} value={intakeTheme} onChange={changeIntakeTheme} />} user={user} busy={busy} startInvestigation={startInvestigation}
+      openSettings={() => location.assign('setting')}
+      logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />;
   return <>
-    <Header user={user} busy={busy} inSettings={inSettings} startInvestigation={startInvestigation}
-      openSettings={() => { if (!inSettings) switchView('admin'); }}
-      logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />
-    <main><p id="status" role="status">{status}</p>
+    {!inInvestigation && header}
+    <main className={user === undefined ? 'session-pending' : undefined}><p id="status" role="status">{status}</p>
       {user === null && <Login />}
-      {user && <div id="workspace" className={view === 'thread' && !casesOpen ? 'cases-closed' : ''}>
-        <CaseSidebar cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
+      {user && <div id="workspace" data-theme={inInvestigation ? intakeTheme : undefined} className={inInvestigation && !casesOpen ? 'cases-closed' : ''}>
+        <CaseSidebar inInvestigation={inInvestigation} cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
           open={casesOpen} onToggle={() => setCasesOpen(!casesOpen)} startInvestigation={startInvestigation}
-          openCase={item => act(() => openCase(item))} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />
+          openCase={openCase} loadingCase={loadingCase} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />
         <article>
-          {inSettings && user.admin && <Settings view={view} setView={setView} sites={user.sites}
-            programs={programs} changeProgram={changeProgram} openPrograms={() => switchView('admin')}
-            act={act} busy={busy} status={status} setStatus={setStatus} />}
-          <section id="intake" hidden={view !== 'intake'}><Hero label="查案助理" title="開始新的調查" />
+          {inInvestigation && header}
+          <section id="intake" hidden={view !== 'intake'}><h1 className="intake-heading">開始新的調查</h1>
             <MessageForm draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
           </section>
           {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
