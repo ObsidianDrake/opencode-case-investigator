@@ -12,6 +12,7 @@ CASES_TABLE = """CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY AUTOINC
     folder TEXT, summary TEXT, revision TEXT, sid TEXT, evidence TEXT, workspace TEXT, session_title TEXT, session_directory TEXT);"""
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS service_settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS site_models(site TEXT PRIMARY KEY, model TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS repository_sessions(
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, access_token TEXT NOT NULL, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS programs(name TEXT PRIMARY KEY, repo TEXT, branch TEXT, entry TEXT);
@@ -80,6 +81,11 @@ def init_database(app, config):
                     raise ValueError("Unrecognized local site default in cases.sqlite")
                 local_key = match.group(1)
             config.configure_sites(local_key)
+            previous_model = db.execute("SELECT value FROM service_settings WHERE name='investigation_model'").fetchone()
+            if previous_model:
+                db.executemany("INSERT OR IGNORE INTO site_models(site,model) VALUES(?,?)",
+                               [(site, previous_model[0]) for site in config.sites])
+                db.execute("DELETE FROM service_settings WHERE name='investigation_model'")
             program_columns = {c[1] for c in db.execute("PRAGMA table_info(programs)")}
             if "program_path" not in program_columns:
                 db.execute("ALTER TABLE programs ADD COLUMN program_path TEXT NOT NULL DEFAULT ''")

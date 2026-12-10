@@ -28,6 +28,7 @@
 .skill-browser { margin-top: 18px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); box-shadow: 0 3px 0 #d7cbb5; }
 .skill-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
 .skill-toolbar h2 { margin: 0 auto 0 0; font: 700 1.25rem var(--serif); }
+.model-site-toolbar { display: flex; justify-content: flex-end; }
 .skill-host { display: flex; align-items: center; gap: .55rem; font-size: .9rem; }
 .skill-host .glide-select__trigger, .skill-host-name { border: 1px solid #73617f; border-radius: 8px; color: #f3eaf8; }
 .skill-host-name { background: #342b3c; padding: 5px 10px; font-size: 13px; overflow-wrap: anywhere; }

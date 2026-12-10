@@ -117,6 +117,31 @@ class AdminTests(ServiceFixture):
         self.assertEqual(self.api("GET", "admin/model").json, {"model": "test/vendor/model"})
 
     @patch("investigator.upstream.remote")
+    def test_site_model_settings_upgrade_and_isolation(self, remote):
+        env = dict(self.env, OPENCODE_MODEL="base/default", SSH_SITES={
+            "worker": dict(name="Remote Lab", url="http://worker.invalid", target="worker")})
+        with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+            db.execute("INSERT INTO service_settings VALUES ('investigation_model','old/shared')")
+        self.client = create_app(env).test_client()
+        self.user(admin=True)
+        remote_model = "admin/model?site=Remote+Lab"
+        self.assertEqual(self.api("GET", remote_model).json, {"model": "old/shared"})
+        self.assertEqual(self.api("PUT", remote_model, json={"model": "remote/only"}).json, {"model": "remote/only"})
+        self.assertEqual(self.api("GET", "admin/model").json, {"model": "old/shared"})
+        self.assertEqual(self.api("PUT", "admin/model?site=unknown", json={"model": "bad/write"}).status_code, 400)
+        self.assertEqual(self.api("GET", "admin/models?site=unknown").status_code, 400)
+        remote.assert_not_called()
+        remote.return_value = {"providers": []}
+        self.assertEqual(self.api("GET", "admin/models?site=Remote+Lab").json, [])
+        self.assertEqual(remote.call_args.args[1], "http://worker.invalid/config/providers")
+        env["SSH_SITES"]["worker"]["name"] = "Renamed"
+        env["SSH_SITES"]["new"] = dict(target="new", url="http://new.invalid")
+        self.client = create_app(env).test_client()
+        self.user(admin=True)
+        self.assertEqual(self.api("GET", "admin/model?site=Renamed").json, {"model": "remote/only"})
+        self.assertEqual(self.api("GET", "admin/model?site=new").json, {"model": "base/default"})
+
+    @patch("investigator.upstream.remote")
     def test_investigation_agent(self, remote):
         env = dict(self.env, SSH_SITES={"worker": dict(name="Remote Lab", url="http://worker.invalid", target="worker")})
         self.client = create_app(env).test_client()

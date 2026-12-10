@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import GlideSelect from './glide-select/GlideSelect';
+import SiteSelect from './SiteSelect';
 import Markdown from '../shared/Markdown';
 
 export default function SkillBrowser({ sites, api }) {
@@ -30,11 +30,7 @@ export default function SkillBrowser({ sites, api }) {
   return <section className="skill-browser">
     <div className="skill-toolbar">
       <h2>已載入的 Skills</h2>
-      <div className="skill-host"><span>執行主機</span>
-        {sites.length > 1 ? <GlideSelect options={sites} value={site} onChange={reload} ariaLabel="執行主機"
-          align="right" menuWidth={230} surfaceColor="#342b3c" highlightColor="#564260" accentColor="#dcc3ed" />
-          : <strong className="skill-host-name">{site}</strong>}
-      </div>
+      <SiteSelect sites={sites} site={site} onChange={reload} />
       <button type="button" onClick={() => reload(site)}>重新讀取</button>
     </div>
     {active ? <div className="skill-layout">
