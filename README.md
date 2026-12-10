@@ -66,7 +66,7 @@ make run
 - **Session 簽章**保護瀏覽器中本服務的登入 cookie。登入有效期為 12 小時，瀏覽器每次向查案服務發出請求都會續期。首次啟動會在 `server.state_dir` 下的 `cases.sqlite` 自動建立隨機金鑰，後續重啟沿用。此目錄及備份限服務帳號存取。既有部署若要繼續使用原金鑰，可將舊 `SESSION_SECRET` 放入選用欄位 `server.session_secret`。更新前簽發的 cookie 沒有 email 欄位，需重新登入一次；日後更新內部帳號規則並重啟，既有 session 在下次 API 請求也會套用新規則。
 - **Gitea repository 搜尋**使用部署設定的 `gitea.token` 個人存取權杖，列出該 token 可讀取的公開與私有 repository。未設定時，使用目前登入管理員的 Gitea OAuth token；更新後既有管理員需重新登入以授權 `read:repository`。Git 抓取及更新原始碼仍使用 `gitea.token` 或服務帳號既有的 Git 認證。
 - **Gitea 登入回呼**為 `server.public_origin` 加 `server.prefix` 加 `/auth/callback`。將完整回呼登錄到 Gitea OAuth 應用程式，並填入 `gitea.client_id`、`gitea.client_secret`。
-- **上游服務**在 `opencode.url` 填專用 OpenCode Server 的基底位址。可用 `opencode.model` 指定每回合的模型，格式為 `providerID/modelID`，僅以第一個斜線分隔。管理員可在側欄「查案模型設定」從 OpenCode 的 `GET /config/providers` 清單選取模型，寫入 SQLite 後優先於 YAML。新案、追問與重試會在每次送出前讀取，免重啟。兩處均未設定時交由 OpenCode 選擇。若啟用 Basic Auth，設定 `opencode.password` 與選用的 `opencode.username`。後端與 OpenCode 需能以相同絕對路徑存取 run root，OpenCode 也須能讀取案件子目錄（例如以相同服務帳號執行）。
+- **上游服務**在 `opencode.url` 填專用 OpenCode Server 的基底位址。可用 `opencode.model` 指定每回合的模型，格式為 `providerID/modelID`，僅以第一個斜線分隔。管理員可在「Model & Agent」選取執行主機，再從該站 OpenCode 的 `GET /config/providers` 清單選取模型，設定依主機寫入 SQLite，優先於共用的 YAML 預設值。升級時，原先儲存的全域模型會沿用至當時已設定的各主機。新案、追問與重試會在每次送出前讀取，免重啟。兩處均未設定時交由 OpenCode 選擇。若啟用 Basic Auth，設定 `opencode.password` 與選用的 `opencode.username`。後端與 OpenCode 需能以相同絕對路徑存取 run root，OpenCode 也須能讀取案件子目錄（例如以相同服務帳號執行）。
 
 ## 服務日誌
 
@@ -140,7 +140,7 @@ FROM per_question GROUP BY user_id;
 
 ## 跨主機查案
 
-網站、Gitea 登入、程式索引與 `cases.sqlite` 集中在網站主機。在各站點分別啟動 OpenCode，各自設定獨立的本機資料庫，並部署 `investigate-web`、所選模型與 Skills。管理頁面的模型及 Skill 選項來自本機 OpenCode，建案時會向選定主機確認所選的 Skill。
+網站、Gitea 登入、程式索引與 `cases.sqlite` 集中在網站主機。在各站點分別啟動 OpenCode，各自設定獨立的本機資料庫，並部署 `investigate-web`、所選模型與 Skills。「Model & Agent」的模型清單與查案指令、以及「Skills」的預覽都來自頁面選定的 OpenCode。程式索引的 Skill 選項來自本機 OpenCode，建案時會向案件主機確認所選 Skill。
 
 1. 遠端主機只需啟動 OpenCode。網站主機透過 SSH 使用遠端的 `python3` 和標準函式庫處理檔案，操作結束後程序即退出。遠端的 SSH 帳號應與 OpenCode 使用相同 UID，以便存取案件目錄。有設定 Gitea repository 的案件還需要遠端可執行 Git。
 2. 在網站主機的 `config.yml` 以 `opencode.local_site` 設定本機顯示名稱（省略時為 `local`）。在 `opencode.ssh_sites` 下為每個遠端建立一個固定代號，如 `remote`。可用該項的 `name` 指定顯示名稱，省略時使用代號。各站顯示名稱須唯一。依範例填入 OpenCode URL 和 SSH 目的地。遠端需要 SSH 密碼時設定 `ssh_password`，留空時沿用 SSH key 或 agent。該站的 `username`、`password` 用於 OpenCode HTTP API。含密碼的設定檔請限服務帳號讀取。

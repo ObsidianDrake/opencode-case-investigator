@@ -1,0 +1,55 @@
+.intake-toast {
+  position: fixed;
+  top: 72px;
+  right: 20px;
+  z-index: 5;
+  width: min(370px, calc(100vw - 40px));
+  animation: intake-toast-in 260ms cubic-bezier(.23, 1, .32, 1) both;
+}
+.intake-toast[data-closing] { pointer-events: none; animation: intake-toast-out 160ms ease-out forwards; }
+.intake-toast-card {
+  position: relative;
+  overflow: hidden;
+  --warning-accent: #99620e;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 26px;
+  align-items: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 3px 8px #1018280d, 0 10px 28px #10182824;
+  transform: translateY(var(--swipe-y, 0px));
+  transition: transform 240ms cubic-bezier(.2, .85, .3, 1.15);
+  touch-action: pan-x;
+  cursor: grab;
+}
+.intake-toast-card[data-dragging] { cursor: grabbing; transition: none; user-select: none; }
+.intake-toast-card svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.intake-toast-icon { width: 24px; height: 24px; color: var(--warning-accent); }
+[data-theme="graphite"] .intake-toast-card { --warning-accent: #f3bf67; }
+.intake-toast-fuse {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--brick) 90%, transparent);
+  transform-origin: left;
+  pointer-events: none;
+  animation: intake-toast-countdown 4s linear forwards;
+}
+.intake-toast-card:is(:hover, :focus-within, [data-dragging]) .intake-toast-fuse,
+.intake-toast[data-closing] .intake-toast-fuse { animation-play-state: paused; }
+@keyframes intake-toast-countdown { to { transform: scaleX(0); } }
+.intake-toast-text { font: 14px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
+.intake-toast-text strong { font-weight: 650; }
+.intake-toast-text p { margin: 3px 0 0; color: var(--muted); white-space: pre-line; }
+.intake-toast-card button { display: grid; place-items: center; width: 26px; height: 26px; padding: 4px; color: var(--muted); border: 0; border-radius: 6px; background: transparent; }
+.intake-toast-card button svg { width: 16px; height: 16px; }
+@keyframes intake-toast-in { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes intake-toast-out { to { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) {
+  .intake-toast, .intake-toast[data-closing] { animation-duration: 1ms; transform: none !important; }
+  .intake-toast-card { transition: none; transform: none; }
+}

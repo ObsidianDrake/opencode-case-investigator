@@ -39,7 +39,7 @@ def build_prompt(row, message, skills, queries, resume):
     payload["system"] += queries.prompt()
     if "gitea-api" in skills and not queries.gitea_repo_url:
         payload["system"] += "本案沒有建案時記錄的授權 repository，請依現有資料回答。"
-    model_name = current_model()
+    model_name = current_model(row["site"])
     if model_name:
         provider, model_id = model_name.split("/", 1)
         payload["model"] = {"providerID": provider, "modelID": model_id}

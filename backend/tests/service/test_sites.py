@@ -127,6 +127,9 @@ class SitesTests(ServiceFixture):
         self.user(admin=True)
         with patch("investigator.workspace.site_workspace.subprocess.run", side_effect=run_helper):
             self.assertEqual(self.api("GET", "me").json["sites"], ["main-lab", "Research Lab"])
+            self.assertEqual(self.api("PUT", "admin/model", json={"model": "local/model"}).status_code, 200)
+            self.assertEqual(self.api("PUT", "admin/model?site=Research+Lab",
+                                      json={"model": "worker/model"}).status_code, 200)
             self.assertEqual(self.api("POST", "programs", json=dict(name="demo", program_path=str(self.program_file))).status_code, 204)
             self.user()
             form = dict(program="demo", text="查案", folder=str(self.run))
@@ -154,7 +157,9 @@ class SitesTests(ServiceFixture):
             self.assertEqual(self.api("GET", case).json["site"], "New Lab")
             with patch("investigator.investigations.runner.write_image", side_effect=AssertionError("used local attachment folder")):
                 self.assertEqual(self.api("POST", case + "/turn").status_code, 204)
-            parts = remote.call_args_list[1].args[2]["parts"]
+            payload = remote.call_args_list[1].args[2]
+            self.assertEqual(payload["model"], {"providerID": "worker", "modelID": "model"})
+            parts = payload["parts"]
             self.assertIn("site-b evidence", parts[0]["text"])
             attachment = Path(parts[1]["text"].splitlines()[-1])
             self.assertTrue(attachment.is_file())

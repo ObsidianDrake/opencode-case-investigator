@@ -12,20 +12,29 @@ logger = logging.getLogger(__name__)
 bp = Blueprint("admin", __name__)
 
 
+def selected_site():
+    service = runtime()
+    name = request.args.get("site", service.sites[service.local_key]["name"])
+    if name not in service.site_keys:
+        abort(400, "請選擇已設定的執行主機。")
+    return service.site_keys[name]
+
+
 @bp.route("/api/admin/model", methods=["GET", "PUT"])
 def model_settings():
     if not g.user["admin"]:
         abort(403)
+    site = selected_site()
     if request.method == "PUT":
         fields = request.get_json()
         name = fields.get("model") if isinstance(fields, dict) else None
         if not isinstance(name, str) or len(name) > 512 or not MODEL_PATTERN.fullmatch(name.strip()):
             abort(400, "請填寫完整模型名稱，格式為 providerID/modelID。")
         with db():
-            db().execute("INSERT OR REPLACE INTO service_settings(name,value) VALUES('investigation_model',?)",
-                         (name.strip(),))
-        logger.info("Investigation model updated user_id=%s model=%s", g.user["id"], name.strip())
-    return jsonify(model=current_model())
+            db().execute("INSERT OR REPLACE INTO site_models(site,model) VALUES(?,?)",
+                         (site, name.strip()))
+        logger.info("Investigation model updated user_id=%s site=%s model=%s", g.user["id"], site, name.strip())
+    return jsonify(model=current_model(site))
 
 
 @bp.route("/api/admin/investigation-agent")
@@ -33,10 +42,7 @@ def investigation_agent():
     service = runtime()
     if not g.user["admin"]:
         abort(403)
-    name = request.args.get("site", service.sites[service.local_key]["name"])
-    if name not in service.site_keys:
-        abort(400, "請選擇已設定的執行主機。")
-    agents = service.opencode("OpenCode read investigation agent", "/agent", timeout=10, site=service.site_keys[name])
+    agents = service.opencode("OpenCode read investigation agent", "/agent", timeout=10, site=selected_site())
     if not isinstance(agents, list):
         abort(502, "OpenCode 回傳的 agent 清單格式不符。")
     for agent in agents:
@@ -54,7 +60,7 @@ def investigation_agent():
 def available_models():
     if not g.user["admin"]:
         abort(403)
-    catalog = runtime().opencode("OpenCode list models", "/config/providers", timeout=10)
+    catalog = runtime().opencode("OpenCode list models", "/config/providers", timeout=10, site=selected_site())
     providers = catalog.get("providers") if isinstance(catalog, dict) else None
     if not isinstance(providers, list):
         logger.error("OpenCode list models failed: expected providers array")
@@ -85,13 +91,9 @@ def available_skills():
 
 @bp.route("/api/admin/skill-previews")
 def skill_previews():
-    service = runtime()
     if not g.user["admin"]:
         abort(403)
-    name = request.args.get("site", service.sites[service.local_key]["name"])
-    if name not in service.site_keys:
-        abort(400, "請選擇已設定的執行主機。")
-    site = service.site_keys[name]
+    site = selected_site()
     try:
         catalog = skill_catalog(site=site)
     except (BadGateway, ServiceUnavailable) as error:

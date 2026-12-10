@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './api';
 import Login from './auth/Login';
 import useSessionRefresh from './auth/useSessionRefresh';
 import CaseSidebar from './investigations/CaseSidebar';
 import MessageForm, { draftKeyFor } from './investigations/MessageForm';
 import IntakeThemePicker from './investigations/IntakeThemePicker';
+import SwipeToast from './investigations/SwipeToast';
 import Thread from './investigations/Thread';
 import Header from './shared/Header';
 import './investigations/intake-shell.css';
@@ -40,7 +41,11 @@ export default function App() {
   const caseRequest = useRef(null);
   const [loadingCase, setLoadingCase] = useState(null);
   const detailVersion = useRef(0);
-  const [status, setStatus] = useState('');
+  const [notice, setNotice] = useState(null);
+  const noticeId = useRef(0);
+  const setStatus = useCallback((message, title = '操作提示') => {
+    setNotice(message ? { id: ++noticeId.current, message, title } : null);
+  }, []);
   const locked = useRef(false);
 
   useSessionRefresh(user, caseListVersion, setCases, setUser, setStatus);
@@ -51,19 +56,19 @@ export default function App() {
     setLoadingCase(null);
   }
 
-  async function act(work, { pendingMessage = '處理中…' } = {}) {
+  async function act(work, { pendingMessage = '處理中…', errorTitle } = {}) {
     if (locked.current) return false;
     cancelCaseRequest();
     locked.current = true;
     setBusy(true);
-    setStatus(pendingMessage);
+    if (pendingMessage !== null) setNotice(pendingMessage ? { message: pendingMessage, pending: true } : null);
     try {
       await work();
       setStatus('');
       return true;
     } catch (error) {
       if (error.status === 401) setUser(null);
-      setStatus(error.message);
+      setStatus(error.message, errorTitle);
       return false;
     } finally {
       locked.current = false;
@@ -210,7 +215,7 @@ export default function App() {
       setThread(created);
       setView('thread');
       void turn(id);
-    });
+    }, { pendingMessage: null, errorTitle: '無法建立調查' });
   }
 
   function deleteCase(id) {
@@ -252,6 +257,7 @@ export default function App() {
     });
   }
 
+  const showIntakeWarning = user && view === 'intake' && notice && !notice.pending;
   const currentCase = cases.find(c => c.id === thread?.id);
   const inInvestigation = view === 'intake' || view === 'thread';
   const header = <Header inInvestigation={inInvestigation} inThread={view === 'thread'} themePicker={inInvestigation && <IntakeThemePicker
@@ -260,9 +266,11 @@ export default function App() {
       logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />;
   return <>
     {!inInvestigation && header}
-    <main className={user === undefined ? 'session-pending' : undefined}><p id="status" role="status">{status}</p>
+    <main className={user === undefined ? 'session-pending' : undefined}><p id="status" role="status">{!showIntakeWarning && notice?.message}</p>
       {user === null && <Login />}
       {user && <div id="workspace" data-theme={inInvestigation ? intakeTheme : undefined} className={inInvestigation && !casesOpen ? 'cases-closed' : ''}>
+        {showIntakeWarning && <SwipeToast key={notice.id} title={notice.title} message={notice.message}
+          onDismiss={() => setNotice(current => current === notice ? null : current)} />}
         <CaseSidebar inInvestigation={inInvestigation} cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
           open={casesOpen} onToggle={() => setCasesOpen(!casesOpen)} startInvestigation={startInvestigation}
           openCase={openCase} loadingCase={loadingCase} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />
