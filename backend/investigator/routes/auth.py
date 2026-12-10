@@ -88,12 +88,16 @@ def authenticated():
 def guard():
     service = runtime()
     g.started = time.monotonic()
-    if request.path.startswith(service.prefix + "/api/") or request.endpoint == "web.monitor_page":
-        if not session.get("user"):
-            abort(401)
-        if not internal_email(session.get("email"), service.domains, service.excluded):
+    admin_page = request.endpoint in ("web.settings_page", "web.settings_section", "web.legacy_monitor")
+    if request.path.startswith(service.prefix + "/api/") or admin_page:
+        if session.get("user") and not internal_email(session.get("email"), service.domains, service.excluded):
             clear_login()
+        if not session.get("user"):
+            if admin_page:
+                return redirect(service.prefix + "/")
             abort(401)
+        if admin_page and not session["user"]["admin"]:
+            abort(403)
         if request.method not in ("GET","HEAD") and request.headers.get("X-Case-Request") != "1":
             abort(403)
         g.user = session["user"]

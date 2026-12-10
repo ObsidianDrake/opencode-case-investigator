@@ -78,9 +78,18 @@ make run
 
 將 `server.traefik-api.enable` 設為 `true`，並在同一區塊填入管理 API 的基底網址 `url` 與 Bearer `token`。服務啟動時會呼叫 `PUT /v1/routes/case-investigator`，將 `server.prefix` 轉送至服務的 HTTP 監聽位址與埠，並保留路徑前綴。啟用時，`server.bind_host` 須填入 Traefik 可連到的具體位址。註冊失敗會停止啟動，HTTP 409 表示路由衝突。省略此區塊或將 `enable` 設為 `false` 時，服務會略過註冊。
 
+Gitea 管理員可從查案工作區的「設定」開啟 `<server.prefix>/setting`。入口預設導向程式索引。四個分類皆可直接加入書籤。
+
+| 分類 | 網址（接在 `server.prefix` 後） |
+| --- | --- |
+| Program Catalog（程式索引） | `/setting/program-catalog` |
+| Model & Agent | `/setting/model-agent` |
+| Skills | `/setting/skills` |
+| System Monitor | `/setting/monitor` |
+
 ## 查案資料與執行方式
 
-1. 管理員在「管理程式索引」須填寫程式名稱與含檔名的絕對路徑（後端確認檔案存在後才儲存），可搜尋 Gitea repository。選取 repository 時須指定 main 或 master，並可填入口檔。未指定 repository 時，直接依 run root 的內容查案。Repository 搜尋使用已設定的 Gitea token，未設定時查詢公開清單。同步使用服務帳號預設的 Git credential helper。
+1. 管理員在「Program Catalog」須填寫程式名稱與含檔名的絕對路徑（後端確認檔案存在後才儲存），可搜尋 Gitea repository。選取 repository 時須指定 main 或 master，並可填入口檔。未指定 repository 時，直接依 run root 的內容查案。Repository 搜尋使用已設定的 Gitea token，未設定時查詢公開清單。同步使用服務帳號預設的 Git credential helper。
 2. 開案時，服務先確認服務帳號可讀取與進入填寫的執行目錄。有選取 repository 時，才將指定分支淺層 clone 至該位置的 `.opencode-tmp/case-*/source/`，每個案件使用獨立目錄，並記錄當時的 commit。未填入口檔時，依程式檔名在對應 repository 內找唯一符合的檔案。
    新建立的 `.opencode-tmp`、案件目錄與其子目錄使用 run root 的群組，權限為 `770`。一般檔案及附件為 `660`，原本可執行的程式為 `770`。同群組成員可修改檔案、清空案件目錄。刪除 run root 本身還需要其上一層目錄的刪除權限。各站點的服務帳號各自須能將產物設成對應 run root 的群組。
    舊版已建立的 clone 保留原權限。若要清理含舊案件的 run root，請由產生檔案的服務帳號在對應主機上將舊案件子目錄改成 run root 的群組並給予群組讀、寫、進入權限。
@@ -100,7 +109,7 @@ make run
 
 檔案查詢只開啟授權目錄下的非隱藏一般檔案，符號連結的實體目標也須在授權範圍內。每個輸入上限 32 MiB，輸出超過 256 KiB 會標示截短。檔案交給固定系統工具處理，允許用 head、grep 或 sed -n 起訖行p 篩選輸出。站點工作程序與 OpenCode 使用同一個私有家目錄，執行主機需提供系統 Python 3 或 RHEL 8 的 platform-python。回合結束後服務清理查詢用的暫存目錄。
 
-在「管理程式索引」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手載入 Skill 後，直接用一次 `/usr/bin/curl` 執行 GET，讀取 JSON 與 HTTP 狀態。在各站啟動 `opencode serve` 前設定該程序的 `GITEA_TOKEN`；若由 LSF 啟動，須將變數帶到執行節點。啟動環境變更後需重啟 serve。webservice 傳給 agent 的指令只含變數名稱，tcsh 在站點展開認證 header，適用 curl 7.61.1。展開的值會出現在 curl 的程序參數中，同一 serve 的子程序也可能繼承該變數。
+在「Program Catalog」勾選 `gitea-api` 並指定 repository，即授權 `investigate-web` 在該站點直接執行唯讀 Gitea 查詢。助手載入 Skill 後，直接用一次 `/usr/bin/curl` 執行 GET，讀取 JSON 與 HTTP 狀態。在各站啟動 `opencode serve` 前設定該程序的 `GITEA_TOKEN`；若由 LSF 啟動，須將變數帶到執行節點。啟動環境變更後需重啟 serve。webservice 傳給 agent 的指令只含變數名稱，tcsh 在站點展開認證 header，適用 curl 7.61.1。展開的值會出現在 curl 的程序參數中，同一 serve 的子程序也可能繼承該變數。
 
 查設計依據時，先從目標行的變更 commit message 找到 PR，讀取 PR 本文後再查明確引用的 issue 和留言。缺少引用時回報證據缺口。
 

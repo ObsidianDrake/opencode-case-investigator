@@ -1,8 +1,8 @@
-# DRC 查案助手開發約定
+# DRC查案Agent 開發約定
 
 ## 架構與交付
 
-- 前端使用 React 元件與 Vite，程式放在 `frontend/src/`。由 React state 管理表單、附件及案件狀態。保留繁體中文、移動城堡視覺，以及等待查案時跳動的稻草人。
+- 前端使用 React 元件與 Vite，程式放在 `frontend/src/`。由 React state 管理表單、附件及案件狀態。介面使用繁體中文。登入頁使用電路背景，查案等待狀態使用 Thinking 和 3×3 點陣動畫。
 - 後端位於 `backend/`，使用 Python **3.9**、Flask、Waitress 和 SQLite。建置、測試、啟動與 PyInstaller 打包都透過根目錄 Makefile，Python 虛擬環境放在 `backend/venv/`。
 - Vite 產出 `frontend/dist/`。原始碼啟動與單檔執行檔均提供同一份產物。頁面、素材、API、OAuth callback 共用可設定的 Traefik 子路徑 `server.prefix`。請用多層子路徑驗證相對網址。
 - 公開 repository 只收程式與可公開的文件。公司網址、帳密、token、實際案件內容、repo 快取和本機設定留在部署環境。
