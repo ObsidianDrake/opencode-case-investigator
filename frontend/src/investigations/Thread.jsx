@@ -56,7 +56,11 @@ function ThinkingText({ text, live, children }) {
 
 export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, saveFeedback, retry, reply, refresh, onError }) {
   const [heroOpen, setHeroOpen] = useState(true);
-  const running = Boolean(thinking || thread.active_turn);
+  const lastMessage = thread.messages.at(-1);
+  const pending = lastMessage?.author !== '@agent';
+  const [snapshot, setSnapshot] = useState(null);
+  const activity = thread.active_turn || snapshot?.turn_id;
+  const running = Boolean(thinking || activity);
   const [idleReplyOpen, setIdleReplyOpen] = useState(() => window.innerWidth > 760);
   const [runningReplyOpen, setRunningReplyOpen] = useState(false);
   const replyOpen = running ? runningReplyOpen : idleReplyOpen;
@@ -108,43 +112,47 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
     }).catch(() => {}); // The saved subtotal remains visible when OpenCode is unavailable.
     return () => controller.abort();
   }, [thread.id, thread.token_usage, running, heroOpen]);
-  const [activity, setActivity] = useState(thread.active_turn);
-  const [reasoning, setReasoning] = useState('');
   const [historyAvailable, setHistoryAvailable] = useState(true);
-  const [stopping, setStopping] = useState(false);
+  const [stopRequest, setStopRequest] = useState(null);
+  const currentSnapshot = snapshot?.turn_id === activity ? snapshot : null;
+  const stopping = Boolean(activity && (stopRequest === activity || currentSnapshot?.stopping));
   useEffect(() => {
-    if (!thinking && !thread.active_turn) { setActivity(null); setReasoning(''); setHistoryAvailable(true); return; }
+    const watchThinking = thinking || Boolean(thread.active_turn);
     let live = true;
     let timer;
     async function poll() {
       try {
-        const { turn_id, reasoning: snapshot, history_available, token_usage } = await api('cases/' + thread.id + '/activity?reasoning=1');
-        if (live) {
-          setActivity(turn_id);
-          if (token_usage) setReportedUsage({ source: thread.token_usage, value: token_usage });
-          setHistoryAvailable(history_available !== false);
-          if (turn_id && snapshot) setReasoning(snapshot);
-          if (!turn_id && !thinking) { await refresh(); return; }
+        const result = await api('cases/' + thread.id + '/activity' + (watchThinking ? '?reasoning=1' : ''));
+        if (!live) return;
+        setSnapshot(result);
+        if (result.token_usage) setReportedUsage({ source: thread.token_usage, value: result.token_usage });
+        setHistoryAvailable(result.history_available !== false);
+        if (result.turn_id !== thread.active_turn || result.last_message_id !== lastMessage?.id) {
+          await refresh();
         }
-      } catch (error) { if (live) { setHistoryAvailable(false); onError(error.message); } }
-      if (live) timer = setTimeout(poll, 1500);
+      } catch (error) {
+        if (live) { setHistoryAvailable(false); onError(error.message); }
+      }
+      if (live) timer = setTimeout(poll, watchThinking || pending ? 1500 : 5000);
     }
     poll();
     return () => { live = false; clearTimeout(timer); };
-  }, [thinking, thread.id, thread.active_turn]);
+  }, [thinking, thread.id, thread.active_turn, pending, lastMessage?.id]);
   async function stop() {
-    setStopping(true);
+    setStopRequest(activity);
     try {
       await api('cases/' + thread.id + '/abort', { method: 'POST', body: new URLSearchParams({ turn_id: activity }) });
-    } catch (error) { onError(error.message); }
-    finally { setStopping(false); }
+    } catch (error) {
+      setStopRequest(null);
+      if (error.status !== 409) { onError(error.message); return; }
+    }
+    try { await refresh(); }
+    catch (error) { onError(error.message); }
   }
   const messages = outgoing && thread.messages.at(-1)?.id === outgoing.after
     ? [...thread.messages, outgoing] : thread.messages;
-  const lastMessage = thread.messages.at(-1);
-  const pending = lastMessage?.author !== '@agent';
   const showLiveReply = running && messages.at(-1)?.author !== '@agent';
-  const transcript = showLiveReply ? [...messages, { author: '@agent', live: true, reasoning }] : messages;
+  const transcript = showLiveReply ? [...messages, { author: '@agent', live: true, reasoning: currentSnapshot?.reasoning }] : messages;
   return <section id="thread">
     <div className="thread-heading">
       <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
@@ -159,8 +167,8 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
       // A pending assistant row keeps its disclosure state when the saved reply arrives in the same slot.
       if (m.author === '@agent') return <div key={'reply-' + index} className="message agent" role="group" aria-label="助理回覆">
         <ThinkingText text={m.reasoning} live={m.live}>
-          {m.live && thread.can_reply && <button type="button" className="stop-turn" disabled={!activity || stopping}
-            onClick={stop}>{stopping ? '正在終止…' : '終止查案'}</button>}
+          {m.live && thread.can_reply && <button type="button" className="stop-turn" disabled={!activity || stopping || currentSnapshot?.finished}
+            onClick={stop}>{stopping ? '正在終止…' : currentSnapshot?.finished ? '正在儲存回覆…' : '終止查案'}</button>}
         </ThinkingText>
         {m.live && !historyAvailable && <small role="status">暫時無法更新思考過程，正在重試…</small>}
         {m.body && <div className="message-body"><Markdown text={m.body} /></div>}

@@ -182,15 +182,18 @@ export default function App() {
     setCases(list => list.map(c => c.id === id ? { ...c, outgoing, running: true, turnError: '' } : c));
     let accepted = false;
     let errorMessage = '';
+    let conflict = false;
     try {
       await api('cases/' + id + '/turn', { method: 'POST', body });
       accepted = true;
     } catch (error) {
       errorMessage = error.message;
+      conflict = error.status === 409;
       if (error.status === 401) setUser(null);
     }
     try {
       const updated = await refreshCase(id);
+      if (conflict && updated.active_turn) errorMessage = '';
       if (outgoing && updated.messages.some(m => m.id > outgoing.after &&
           m.author === outgoing.author && m.body === outgoing.body.trim())) accepted = true;
     } catch (error) {

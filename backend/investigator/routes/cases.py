@@ -89,17 +89,20 @@ def cases():
 @bp.route("/api/cases/<int:cid>")
 def detail(cid):
     row = case(cid)
-    records = db().execute(
-        """SELECT id, author, body, image, reasoning, needs_continuation
-           FROM messages WHERE cid=? ORDER BY id""", (cid,),
-    )
+    registry = turns()
+    with registry.lock:
+        # Start the SQLite read snapshot while the turn identity is stable.
+        active = registry.active.get(cid)
+        records = db().execute(
+            """SELECT id, author, body, image, reasoning, needs_continuation
+               FROM messages WHERE cid=? ORDER BY id""", (cid,),
+        )
     messages = [dict(message) for message in records]
     can_rate = row["owner"] == g.user["id"]
     rating = db().execute("SELECT outcome FROM case_feedback WHERE cid=?", (cid,)).fetchone() if can_rate else None
     title = row["session_title"]
     if not title and any(m["author"] == "@agent" for m in messages):
         title = session_title(row)
-    active = turns().get(cid)
     turn_id = active["id"] if active else None
     site_name = runtime().sites.get(row["site"], {}).get("name", row["site"])
     return jsonify(

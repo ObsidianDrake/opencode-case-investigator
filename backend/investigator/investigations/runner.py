@@ -15,7 +15,6 @@ from .history import reasoning_text, update_reasoning
 from .model_settings import current_model
 from .policy import CONTINUE_PROMPT, SYSTEM
 from ..runtime import runtime
-from .turn_registry import turns
 from ..workspace.evidence import WorkspaceError, write_image
 from ..workspace.site_workspace import ssh_call
 
@@ -119,21 +118,19 @@ def send_until_complete(row, question_id, payload, active, resume):
             break
     if active["stopped"].is_set():
         answer = "此回合已由使用者終止。"
+    save_reply(cid, active, answer)
+
+
+def save_reply(cid, active, answer):
     with active["lock"], db():
         thinking = "\n\n".join(active["reasoning"].values())
         db().execute("INSERT INTO messages(cid,author,body,reasoning) VALUES(?,?,?,?)",
                      (cid, "@agent", answer, thinking))
 
 
-def investigate(row, message, skills, queries, resume):
+def investigate(row, message, skills, queries, resume, active):
     cid = row["id"]
     payload = build_prompt(row, message, skills, queries, resume)
-    registry = turns()
-    active = dict(reasoning={}, message_id=None, id=uuid.uuid4().hex, lock=threading.Lock(), sending=False, stopped=threading.Event(), finished=False)
-    if not registry.slots.acquire(blocking=False):
-        raise ServiceUnavailable("查案服務忙碌，請稍後重新取得回覆。")
-    with registry.lock:
-        registry.active[cid] = active
     monitor = None
     monitor_done = threading.Event()
     try:
@@ -145,9 +142,6 @@ def investigate(row, message, skills, queries, resume):
         monitor_done.set()
         if monitor:
             monitor.join()
-        with registry.lock:
-            del registry.active[cid]
-        registry.slots.release()
         if queries.files_ready:
             try:
                 queries.manage_files()

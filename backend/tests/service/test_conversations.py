@@ -144,6 +144,48 @@ class ConversationsTests(ServiceFixture):
         self.assertIn("終止", detail["messages"][-3]["body"])
 
     @patch("investigator.upstream.remote")
+    def test_reload_and_abort_while_preparing_followup(self, remote):
+        self.user()
+        with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
+            cid = db.execute("INSERT INTO cases(owner,workspace,sid) VALUES(?,?,?)",
+                             (1, str(self.run), "ses_test")).lastrowid
+            db.execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)",
+                       (cid, "@agent", "此回合已由使用者終止。"))
+        path = "cases/%d" % cid
+        preparing, release = threading.Event(), threading.Event()
+
+        def prepare(row, message):
+            preparing.set()
+            self.assertTrue(release.wait(5))
+            return row
+
+        remote.return_value = {"title": "demo"}
+        with patch("investigator.routes.turns.turn_workspace", side_effect=prepare), ThreadPoolExecutor(1) as pool:
+            turn = pool.submit(self.api, "POST", path + "/turn", data={"text": "follow-up"})
+            try:
+                self.assertTrue(preparing.wait(5))
+                detail = self.api("GET", path).json
+                self.assertEqual(detail["messages"][-1]["body"], "follow-up")
+                token = detail["active_turn"]
+                self.assertTrue(token)
+                activity = self.api("GET", path + "/activity?reasoning=1").json
+                self.assertEqual(activity["turn_id"], token)
+                self.assertEqual(activity["reasoning"], "")
+                self.assertEqual(self.api("POST", path + "/turn").status_code, 409)
+                self.assertEqual(self.api("POST", path + "/abort", data={"turn_id": "previous"}).status_code, 409)
+                self.assertEqual(self.api("POST", path + "/abort", data={"turn_id": token}).status_code, 204)
+                self.assertTrue(self.api("GET", path + "/activity?reasoning=1").json["stopping"])
+            finally:
+                release.set()
+            self.assertEqual(turn.result().status_code, 204)
+        detail = self.api("GET", path).json
+        self.assertIsNone(detail["active_turn"])
+        self.assertEqual(detail["messages"][-1]["body"], "此回合已由使用者終止。")
+        self.assertEqual(self.api("GET", path + "/activity?reasoning=1").json["last_message_id"],
+                         detail["messages"][-1]["id"])
+        self.assertTrue(all("title" in c.args[0] for c in remote.call_args_list))
+
+    @patch("investigator.upstream.remote")
     def test_continue_after_reasoning_only(self, remote):
         self.user()
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as db:
