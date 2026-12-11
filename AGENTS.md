@@ -15,7 +15,7 @@
 - 初次報案必填執行的程式、程式**執行位置**與遇到的狀況。後端以服務帳號實際讀取及進入使用者填寫的執行目錄，成功後才同步 Git 並呼叫 OpenCode。權限不足時前端顯示原因並保留表單。報案及追問都支援附件和在文字欄位直接貼圖。
 - 程式索引必填程式名稱與程式路徑。有設定 repository 時，開案由後端更新對應的 Gitea main/master 分支，保留 commit。案件對話主標題用程式名稱，副標題用 OpenCode session title，搜尋支援這兩個欄位。
 - 每案一個 OpenCode session。首次訊息、追問、重試與管理員接手都明確指定 `investigate-web`。由 OpenCode 呼叫模型；web service 只提供調查結果。模型 API 與憑證由 OpenCode 管理。
-- 新案件的 OpenCode directory 是報案時提供的 run root。建立案件前檢查群組寫入位元及服務帳號的實際存取權。有指定 repository 的案件獨立 clone 至 run root 下的 `.opencode-tmp/case-*/source/`，附件放在同案的 `attachments/`。既有 snapshot session 沿用原目錄。案件開放 read、grep、glob，並依程式設定放行所選 Skill 與其附檔目錄。
+- 新案件的 OpenCode directory 是報案時提供的 run root。run root 只需可讀取與進入。案件工作區依序選擇站點的 /tmp 至 /tmp6，至少保留 1 GiB 可用空間才建立；source/ 與 attachments/ 位於案件工作區內。既有 snapshot session 沿用原目錄。案件開放 read、grep、glob，並依程式設定放行所選 Skill 與其附檔目錄。
 
 ## 驗證
 

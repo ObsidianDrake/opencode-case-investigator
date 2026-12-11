@@ -41,6 +41,8 @@ def init_database(app, config):
                     db.execute("INSERT INTO service_settings VALUES ('session_key', ?)", (app.secret_key,))
                 else:
                     app.secret_key = key[0]
+            if "source_revision" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
+                db.execute("ALTER TABLE messages ADD COLUMN source_revision TEXT")
             if "reasoning" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
                 db.execute("ALTER TABLE messages ADD COLUMN reasoning TEXT")
             if "needs_continuation" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
@@ -97,7 +99,7 @@ def init_database(app, config):
                 db.execute("ALTER TABLE programs ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'")
             if "native_gitea" not in existing:
                 db.execute("ALTER TABLE cases ADD COLUMN native_gitea INTEGER NOT NULL DEFAULT 0")
-            for column in ("custom_title", "custom_subtitle", "skills", "gitea_repo", "query_dirs"):
+            for column in ("custom_title", "custom_subtitle", "skills", "gitea_repo", "query_dirs", "source_branch", "source_entry"):
                 if column not in existing:
                     db.execute(f"ALTER TABLE cases ADD COLUMN {column} TEXT")
     app.teardown_appcontext(close)

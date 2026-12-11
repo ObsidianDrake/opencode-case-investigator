@@ -107,7 +107,7 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
         error={invalidField === 'site' && '請從清單選擇執行主機。'}
         onChange={name => { saveField('site', name); setSite(name); setInvalidField(''); }} />}
       <label>程式執行位置 <small>必填</small>
-        <input name="folder" defaultValue={initial.folder || ''} disabled={busy} onInput={e => saveField('folder', e.target.value)} placeholder="執行目錄絕對路徑（需有群組寫入權限）" required />
+        <input name="folder" defaultValue={initial.folder || ''} disabled={busy} onInput={e => saveField('folder', e.target.value)} placeholder="執行目錄絕對路徑（需可讀取與進入）" required />
       </label>
       <label htmlFor="description">遇到什麼狀況 <small>文字或圖片擇一</small></label>
     </>}

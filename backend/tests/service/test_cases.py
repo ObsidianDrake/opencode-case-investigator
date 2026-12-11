@@ -1,14 +1,42 @@
 import io
 import sqlite3
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
-from investigator.workspace.evidence import prepare, write_image
+from investigator.workspace.evidence import allocate_workspace, prepare, write_image
 from .fixture import ServiceFixture
 
 
 class CasesTests(ServiceFixture):
+    def test_temp_selection_and_empty_cleanup(self):
+        small, missing, chosen = [self.root / name for name in ("small", "missing", "chosen")]
+        small.mkdir()
+        chosen.mkdir()
+        empty = chosen / ("case-investigator-" + "1" * 32)
+        nonempty = chosen / ("case-investigator-" + "2" * 32)
+        unrelated = chosen / "case-investigator-other"
+        link = chosen / ("case-investigator-" + "3" * 32)
+        for directory in (empty, nonempty, unrelated):
+            directory.mkdir()
+        (nonempty / ".hidden").touch()
+        link.symlink_to(unrelated)
+        with patch("investigator.workspace.evidence.TEMP_ROOTS", (small, missing, chosen)), patch(
+                "investigator.workspace.evidence.shutil.disk_usage",
+                side_effect=lambda path: SimpleNamespace(free=1024**3 - int(path == small))):
+            result = allocate_workspace()
+            second = allocate_workspace()
+        self.assertEqual(result.parent, chosen)
+        self.assertNotEqual(second, result)
+        self.assertTrue(result.is_dir())
+        self.assertFalse(empty.exists())
+        self.assertFalse(missing.exists())
+        self.assertTrue(link.is_symlink())
+        self.assertTrue((nonempty / ".hidden").exists())
+        self.assertTrue(unrelated.is_dir())
+
     @patch("investigator.upstream.remote")
     @patch("investigator.workspace.evidence.source_context")
     def test_repository_optional_for_investigation(self, source, remote):
@@ -38,20 +66,12 @@ class CasesTests(ServiceFixture):
             with self.subTest(path=path):
                 response = self.api("POST", "cases", data=dict(text="失敗", program="demo", folder=path))
                 self.assertEqual(response.status_code, 400)
-        self.run.chmod(0o750)
-        response = self.api("POST", "cases", data=dict(text="失敗", program="demo", folder=str(self.run)))
-        self.assertEqual(response.status_code, 403)
-        self.assertIn("chmod 775 " + str(self.run), response.json["error"])
         private = self.run / "private run"
         private.mkdir(mode=0o700)
         with patch("investigator.workspace.evidence.os.open", side_effect=PermissionError()):
             response = self.api("POST", "cases", data=dict(text="失敗", program="demo", folder=str(private)))
         self.assertEqual(response.status_code, 403)
-        self.assertIn("chmod 775 '" + str(private) + "'", response.json["error"])
-        self.run.chmod(0o770)
-        (self.run / ".opencode-tmp").symlink_to(self.root)
-        self.assertEqual(self.api("POST", "cases", data=dict(text="失敗", program="demo", folder=str(self.run))).status_code, 400)
-        (self.run / ".opencode-tmp").unlink()
+        self.assertIn("查案服務帳號", response.json["error"])
         for operation in ("scandir", "stat"):
             with self.subTest(operation=operation):
                 # Simulate denial while listing or traversing, even when tests run as root.
@@ -159,6 +179,44 @@ class CasesTests(ServiceFixture):
         self.assertEqual(self.api("POST", path + "/turn", data={"text": "再問"}).status_code, 204)
         self.assertEqual(self.api("GET", path).json["feedback"], "unresolved")
 
+    @patch("investigator.upstream.remote")
+    def test_followup_recreates_cleaned_workspace_and_records_new_revision(self, remote):
+        repo = self.root / "repos/samples/demo.git"
+        repo.mkdir(parents=True)
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args]).decode().strip()
+        git("init", "-q", "-b", "main")
+        def commit(text):
+            (repo / "demo.py").write_text(text)
+            git("add", "demo.py")
+            git("-c", "user.name=Test", "-c", "user.email=test@invalid", "commit", "-qm", text)
+            return git("rev-parse", "HEAD")
+        first = commit("first")
+        from app import create_app
+        self.client = create_app(dict(self.env, GITEA_BASE=str(repo.parents[1]))).test_client()
+        self.mapping()
+        remote.side_effect = [{"id": "ses_long"}, {"parts":[{"type":"text","text":"ok"}]}, {"title":"title"},
+                              {"parts":[{"type":"text","text":"ok"}]}, {"title":"title"}]
+        self.run.chmod(0o550)
+        form = dict(text="first", program="demo", folder=str(self.run),
+                    image=(io.BytesIO(b"\x89PNG\r\n\x1a\nmock"), "test.png"))
+        result = self.api("POST", "cases", data=form)
+        self.assertEqual(result.status_code, 201)
+        url = "cases/%d/turn" % result.json["id"]
+        self.assertEqual(self.api("POST", url).status_code, 204)
+        with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+            old = Path(db.execute("SELECT workspace FROM cases").fetchone()[0])
+            shutil.rmtree(old)
+            second = commit("second")
+            self.assertEqual(self.api("POST", url, data=dict(text="follow-up")).status_code, 204)
+            workspace, rev, sid = db.execute("SELECT workspace, revision, sid FROM cases").fetchone()
+            self.assertEqual((rev, sid), (first, "ses_long"))
+            self.assertNotEqual(Path(workspace), old)
+            self.assertEqual((Path(workspace)/"source/demo.py").read_text(), "second")
+            self.assertTrue(list((Path(workspace)/"attachments").glob("*.png")))
+            revisions = db.execute("SELECT source_revision FROM messages WHERE author!='@agent' ORDER BY id").fetchall()
+            self.assertEqual(revisions, [(first,), (second,)])
+
     def test_clone_pins_each_case_revision(self):
         repo = self.root/"repos"/"samples"/"demo.git"
         repo.mkdir(parents=True)
@@ -182,12 +240,12 @@ class CasesTests(ServiceFixture):
                          ("samples/demo","main",""), "demo", None) as prepared:
                 snap = Path(prepared["workspace"])
                 rev, text = prepared["revision"], prepared["source"]
-                self.assertEqual(snap.parent, self.run / ".opencode-tmp")
+                self.assertEqual(snap.parent, self.root / "tmp")
                 self.assertTrue((snap/"source"/".git").is_dir())
                 self.assertEqual((snap/"source"/"run").stat().st_mode & 0o777, 0o770)
                 self.assertEqual((snap/"source"/"helper.py").stat().st_mode & 0o777, 0o660)
                 self.assertEqual(self.program_file.stat().st_mode & 0o777, 0o600)
-                for path in (snap.parent, snap, *snap.rglob("*")):
+                for path in (snap, *snap.rglob("*")):
                     if not path.is_symlink():
                         mode = path.stat().st_mode
                         self.assertEqual(mode & 0o777, 0o770 if path.is_dir() or mode & 0o100 else 0o660)
