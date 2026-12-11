@@ -10,7 +10,7 @@ from ..investigations.queries import prepare_case_queries
 from ..investigations.case_store import case, content, locked_case, save_question
 from ..database import db
 from ..investigations.history import read_history, record_history, session_title, update_reasoning, usage_summary
-from ..investigations.runner import investigate
+from ..investigations.runner import investigate, save_reply
 from ..runtime import runtime
 from ..workspace.evidence import prepare_turn, write_image
 from ..workspace.site_workspace import ssh_call
@@ -24,11 +24,18 @@ bp = Blueprint("turns", __name__)
 def case_activity(cid):
     row = case(cid)
     active = turns().get(cid)
-    if not active or request.args.get("reasoning") != "1":
-        return jsonify(turn_id=active["id"] if active else None)
-    available = update_reasoning(row, active, recent_only=True)
-    with active["lock"]:
-        return jsonify(turn_id=active["id"], history_available=available, token_usage=usage_summary(case(cid)), reasoning="\n\n".join(active["reasoning"].values()))
+    status = {}
+    if active and request.args.get("reasoning") == "1":
+        available = not active["message_id"] or update_reasoning(row, active, recent_only=True)
+        with active["lock"]:
+            status = dict(stopping=active["stopped"].is_set(), finished=active["finished"],
+                          history_available=available, token_usage=usage_summary(case(cid)),
+                          reasoning="\n\n".join(active["reasoning"].values()))
+    # Reading upstream history can outlive the turn that requested it.
+    current = turns().get(cid)
+    last = db().execute("SELECT MAX(id) FROM messages WHERE cid=?", (cid,)).fetchone()[0]
+    return jsonify(turn_id=current["id"] if current else None, last_message_id=last,
+                   **(status if current is active else {}))
 
 
 @bp.route("/api/cases/<int:cid>/usage")
@@ -47,7 +54,7 @@ def abort_turn(cid):
     turn_id = request.form.get("turn_id")
     active = turns().get(cid)
     if not active or active["id"] != turn_id:
-        abort(409, "此回合已結束，請重新整理案件。")
+        abort(409, "此回合已結束。")
     with active["lock"]:
         if active["finished"]:
             abort(409, "此回合已結束。")
@@ -112,20 +119,33 @@ def turn_workspace(row, message):
 @bp.route("/api/cases/<int:cid>/turn",methods=["POST"])
 def turn(cid):
     with locked_case(cid) as row:
-        skills = json.loads(row["skills"] or "[]")
-        if request.form.get("text"):
-            last = db().execute("SELECT author FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
-            if last["author"] != "@agent":
-                abort(409,"請先取得上一則訊息的回覆。")
-            body,img = content()
-            with db():
-                save_question(cid, row["program"], body, img)
-        message = db().execute("SELECT * FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
-        if message["author"] == "@agent":
-            return "",204
-        resume = message["needs_continuation"] or request.form.get("action") == "continue"
-        row = turn_workspace(row, message)
-        queries = prepare_case_queries(row, skills)
-        investigate(row, message, skills, queries, resume)
-        session_title(row)
+        message = db().execute("SELECT * FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+        followup = bool(request.form.get("text"))
+        if followup:
+            if message["author"] != "@agent":
+                abort(409, "請先取得上一則訊息的回覆。")
+            body, img = content()
+        elif message["author"] == "@agent":
+            return "", 204
+
+        with turns().track(cid) as active:
+            if followup:
+                with db():
+                    save_question(cid, row["program"], body, img)
+                message = db().execute("SELECT * FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
+            skills = json.loads(row["skills"] or "[]")
+            resume = message["needs_continuation"] or request.form.get("action") == "continue"
+            try:
+                row = turn_workspace(row, message)
+                if not active["stopped"].is_set():
+                    queries = prepare_case_queries(row, skills)
+            except Exception:
+                if not active["stopped"].is_set():
+                    raise
+                logger.info("Preparation interrupted for stopped turn case=%d", cid, exc_info=True)
+            if active["stopped"].is_set():
+                save_reply(cid, active, "此回合已由使用者終止。")
+            else:
+                investigate(row, message, skills, queries, resume, active)
+            session_title(row)
     return "", 204
