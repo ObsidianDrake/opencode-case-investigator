@@ -137,11 +137,6 @@ class SitesTests(ServiceFixture):
                 self.assertEqual(self.api("POST", "cases", data=dict(form, site=invalid)).status_code, 400)
             form["site"] = "Research Lab"
             self.run.chmod(0o750)
-            denied = self.api("POST", "cases", data=form)
-            self.assertEqual(denied.status_code, 403)
-            self.assertIn("chmod 775", denied.json["error"])
-            remote.assert_not_called()
-            self.run.chmod(0o770)
             (self.run / "job.log").write_text("site-b evidence")
             remote.side_effect = [dict(id="ses_remote"), {"parts":[{"type":"text","text":"done"}]},
                                   dict(title="test"), [], True]
@@ -162,10 +157,11 @@ class SitesTests(ServiceFixture):
             parts = payload["parts"]
             self.assertIn("site-b evidence", parts[0]["text"])
             attachment = Path(parts[1]["text"].splitlines()[-1])
+            self.assertIn(attachment.parents[2], tuple(Path("/tmp" + s) for s in ("", "1","2","3","4","5","6")))
             self.assertTrue(attachment.is_file())
             self.assertEqual(attachment.stat().st_mode & 0o777, 0o660)
             self.assertEqual(attachment.stat().st_gid, self.run.stat().st_gid)
-            for directory in (attachment.parent, attachment.parent.parent, self.run / ".opencode-tmp"):
+            for directory in (attachment.parent, attachment.parent.parent):
                 self.assertEqual(directory.stat().st_mode & 0o777, 0o770)
             self.assertEqual(self.api("DELETE", case).status_code, 204)
             for call in remote.call_args_list:

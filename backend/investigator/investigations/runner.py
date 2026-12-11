@@ -34,6 +34,9 @@ def build_prompt(row, message, skills, queries, resume):
             parts.append({"type": "text", "text": "本回合附有圖片，請使用 read 工具開啟以下圖片檔案，再依據圖片內容回答。若讀取失敗，請說明原因。\n" + str(path)})
             logger.info("Image ready for OpenCode read case=%d file=%s", row["id"], path.name)
     payload = dict(agent="investigate-web", system=SYSTEM, parts=parts)
+    payload["system"] += "\n本回合唯一可寫的查案暫存目錄：" + row["workspace"] + "。測試及產物均放在此處，run root 僅供讀取。"
+    if row["gitea_repo"]:
+        payload["system"] += "\n本案原始碼目錄：" + str(Path(row["workspace"]) / "source") + "，版本 " + row["revision"]
     if skills:
         payload["system"] += "請先使用 skill 工具載入本案指定的 Skills，並依需要讀取其參考檔：" + "、".join(skills) + "。"
     payload["system"] += queries.prompt()

@@ -75,11 +75,11 @@ def cases():
             cid = db().execute(
                 """INSERT INTO cases(owner, author, program, folder, summary, revision, sid, evidence,
                                      workspace, session_directory, skills, site, gitea_repo, query_dirs,
-                                     native_gitea, usage_synced)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
+                                     native_gitea, usage_synced, source_branch, source_entry)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)""",
                 (g.user["id"], g.user["login"], program, str(folder), body[:120], revision, sid, evidence,
                  str(workspace), str(folder), mapping["skills"], site, mapping["repo"], json.dumps(program_dirs),
-                 CASE_PERMISSION_VERSION),
+                 CASE_PERMISSION_VERSION, mapping["branch"], mapping["entry"]),
             ).lastrowid
             save_question(cid, program, body, image)
     logger.info("Case created case=%d program=%s", cid, program)

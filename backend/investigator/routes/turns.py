@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 from urllib.parse import urlencode
 
 from flask import Blueprint, abort, jsonify, request
@@ -11,6 +12,8 @@ from ..database import db
 from ..investigations.history import read_history, record_history, session_title, update_reasoning, usage_summary
 from ..investigations.runner import investigate
 from ..runtime import runtime
+from ..workspace.evidence import prepare_turn, write_image
+from ..workspace.site_workspace import ssh_call
 from ..investigations.turn_registry import turns
 
 logger = logging.getLogger(__name__)
@@ -58,11 +61,58 @@ def abort_turn(cid):
     return "", 204
 
 
+def turn_workspace(row, message):
+    service = runtime()
+    site = service.site_config(row["site"])
+    repo = row["gitea_repo"]
+    branch, entry = row["source_branch"], row["source_entry"]
+    if repo and not branch:
+        mapping = db().execute("SELECT branch, entry FROM programs WHERE name=? AND repo=?",
+                               (row["program"], repo)).fetchone()
+        if not mapping:
+            raise ServiceUnavailable("找不到此舊案件的 repository 分支設定。")
+        branch, entry = mapping
+    image_ids = [r[0] for r in db().execute(
+        "SELECT id FROM messages WHERE cid=? AND image IS NOT NULL AND id<?", (row["id"], message["id"]))]
+    program_path = row["evidence"].partition("\n實際程式路徑：")[2].split("\n", 1)[0]
+    args = dict(workspace=row["workspace"], base=service.base,
+                mapping=[repo, branch, entry], filename=Path(program_path).name or row["program"], token=service.repository_token,
+                revision=message["source_revision"], image_ids=image_ids)
+    prepared = (ssh_call(site, "turn_workspace", **args) if "target" in site
+                else prepare_turn(state=service.state, **args))
+    path = prepared["workspace"]
+    current = dict(row)
+    current["session_directory"] = row["session_directory"] or row["workspace"]
+    current["workspace"] = path
+    current["evidence"] += "\n本回合測試與暫存目錄：" + path + "。請勿寫入 run root。"
+    if repo:
+        current["revision"] = prepared["revision"]
+        prefix, _, rest = row["evidence"].partition("\n本案原始碼目錄：")
+        _, logs, tail = rest.partition("\n執行紀錄\n")
+        current["evidence"] = (prefix + "\n本回合測試與暫存目錄：" + path +
+                               "\n本案原始碼目錄：" + str(Path(path) / "source") +
+                               "\n版本 " + prepared["revision"] + "\n程式碼\n" + prepared["source"] + logs + tail)
+    with db():
+        db().execute("UPDATE cases SET workspace=?,session_directory=? WHERE id=?",
+                     (path, current["session_directory"], row["id"]))
+        if repo:
+            db().execute("UPDATE messages SET source_revision=? WHERE id=?", (current["revision"], message["id"]))
+    for mid in prepared["missing_images"]:
+        image = db().execute("SELECT image FROM messages WHERE id=?", (mid,)).fetchone()[0]
+        args = dict(workspace=path, message_id=mid, image=image)
+        if "target" in site:
+            ssh_call(site, "image", **args)
+        else:
+            write_image(**args)
+    if image_ids:
+        current["evidence"] += "\n歷次附件目錄：" + str(Path(path) / "attachments")
+    return current
+
+
 @bp.route("/api/cases/<int:cid>/turn",methods=["POST"])
 def turn(cid):
     with locked_case(cid) as row:
         skills = json.loads(row["skills"] or "[]")
-        queries = prepare_case_queries(row, skills)
         if request.form.get("text"):
             last = db().execute("SELECT author FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1",(cid,)).fetchone()
             if last["author"] != "@agent":
@@ -74,6 +124,8 @@ def turn(cid):
         if message["author"] == "@agent":
             return "",204
         resume = message["needs_continuation"] or request.form.get("action") == "continue"
+        row = turn_workspace(row, message)
+        queries = prepare_case_queries(row, skills)
         investigate(row, message, skills, queries, resume)
         session_title(row)
     return "", 204

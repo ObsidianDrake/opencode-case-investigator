@@ -17,6 +17,11 @@ class ServiceFixture(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        temp_root = self.root / "tmp"
+        temp_root.mkdir()
+        roots = patch("investigator.workspace.evidence.TEMP_ROOTS", (temp_root,))
+        roots.start()
+        self.addCleanup(roots.stop)
         home = patch.dict(os.environ, HOME=str(self.root))
         home.start()
         self.addCleanup(home.stop)
