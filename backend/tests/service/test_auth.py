@@ -1,7 +1,23 @@
-import re
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 from .fixture import ServiceFixture
+
+
+class HomeAssets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.paths = set()
+        self.icons = set()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        for key in ("src", "href"):
+            path = attrs.get(key) or ""
+            if path.startswith("./assets/"):
+                self.paths.add(path)
+        if tag == "link" and "icon" in attrs.get("rel", "").lower().split():
+            self.icons.add(attrs.get("href", ""))
 
 
 class AuthTests(ServiceFixture):
@@ -25,15 +41,22 @@ class AuthTests(ServiceFixture):
         self.assertEqual(self.api("GET", "session-status").status_code, 401)
         self.assertEqual(self.api("GET", "me").status_code, 401)
 
-    def test_routes_and_roles(self):
-        self.assertEqual(self.client.get(self.prefix).status_code,302)
+    def test_home_assets(self):
+        assets = HomeAssets()
         with self.client.get(self.prefix + "/") as page:
             self.assertEqual(page.status_code, 200)
-            assets = re.findall(r'(?:href|src)="(\./assets/[^"]+)"', page.get_data(as_text=True))
-        self.assertTrue({".css", ".js", ".png"}.issubset({Path(path).suffix for path in assets}))
-        for path in assets:
+            assets.feed(page.get_data(as_text=True))
+        self.assertTrue(assets.icons, "Missing homepage favicon")
+        self.assertLessEqual(assets.icons, assets.paths)
+        self.assertTrue({".css", ".js"}.issubset({Path(path).suffix for path in assets.paths}))
+        for path in assets.paths:
             with self.client.get(self.prefix + "/" + path[2:]) as response:
-                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.status_code, 200, path)
+                if path in assets.icons:
+                    self.assertTrue(response.mimetype.startswith("image/"), path)
+
+    def test_routes_and_roles(self):
+        self.assertEqual(self.client.get(self.prefix).status_code,302)
         self.assertEqual(self.api("GET","cases").status_code,401)
         self.mapping()
         self.user()

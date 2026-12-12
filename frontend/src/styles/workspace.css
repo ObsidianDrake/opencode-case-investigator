@@ -20,17 +20,11 @@ button:hover { border-color: #956e48; background: #f5ecd8; }
 button:disabled { opacity: .55; }
 :focus-visible, .attach:focus-within { outline: 2px solid #376a59; outline-offset: 3px; }
 header { min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 8px clamp(16px, 3vw, 48px); border-bottom: 1px solid var(--line); background: #faf4e4; }
-.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; font-size: 19px; letter-spacing: .04em; }
-button.brand { padding: 0; border: 0; background: transparent; }
-button.brand:hover { color: var(--brick); }
 .brandmark { width: 36px; height: 36px; }
 .account, #meta { font: 13px/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 header button { font-size: 14px; }
 .header-action { display: inline-flex; align-items: center; gap: .4rem; flex: none; }
 .header-action svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.header-action[aria-current=page] { color: var(--brick); border-color: var(--brick); }
-#status { position: fixed; z-index: 5; right: 16px; top: 62px; max-width: calc(100vw - 32px); padding: 8px 16px; color: var(--sheet); background: #514433; border-radius: 5px; }
-#status:empty { display: none; }
 #workspace { display: grid; grid-template-columns: minmax(225px, 20%) minmax(0, 1fr); min-height: calc(100vh - 64px); }
 aside { display: flex; flex-direction: column; gap: 11px; padding: 26px 15px; border-right: 1px solid var(--line); background: #ece3ce; }
 #new, .primary { background: var(--brick); border: 1px solid #5d2e21; color: #fff6e2; border-radius: 5px; font-weight: 700; box-shadow: inset 0 0 0 2px var(--brick), inset 0 0 0 3px #cf9371, 0 2px 0 #634332; padding: 9px 18px; }
@@ -38,7 +32,22 @@ aside { display: flex; flex-direction: column; gap: 11px; padding: 26px 15px; bo
 #new:hover, .primary:hover { background: #71301e; }
 aside h2 { margin: 12px 2px 0; font: bold 17px var(--serif); }
 input, select, textarea { display: block; width: 100%; min-width: 0; padding: 10px 12px; margin-top: 6px; }
-#case-search { font-size: 14px; }
+.case-search-group { position: relative; flex: none; color: var(--muted); }
+.case-search-group svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.case-search-icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+#case-search {
+  height: 38px; margin: 0; padding: 0 34px; border-radius: 9px; font-size: 13px;
+  background: var(--card, var(--sheet)); color: var(--ink); text-overflow: ellipsis;
+}
+#case-search::-webkit-search-cancel-button { -webkit-appearance: none; }
+.case-search-group:focus-within #case-search { border-color: var(--brick); outline: 2px solid var(--brick); outline-offset: 1px; }
+.case-search-group:focus-within .case-search-icon { color: var(--brick); }
+.case-search-clear {
+  position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+}
+.case-search-clear:focus-visible { outline-offset: 0; }
 ::placeholder { color: #756e61; }
 nav { overflow: auto; max-height: 58vh; }
 nav button { display: grid; gap: 4px; width: 100%; text-align: left; margin: 0 0 5px; padding: 10px 12px; border-color: transparent; background: transparent; }
@@ -60,8 +69,6 @@ h1 { margin: 6px 0; font: 800 clamp(27px, 3vw, 42px)/1.22 var(--serif); letter-s
 .message { max-width: 88%; min-width: 0; }
 .message > strong { display: block; margin: 0 4px 5px; color: var(--muted); font-size: 13px; }
 .message > .message-body { margin: 0; padding: 12px 16px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 3px 12px 12px; background: var(--sheet); }
-.message.agent > strong { color: var(--brick); }
-.message.agent > strong::before { content: ""; display: inline-block; vertical-align: middle; width: 25px; height: 25px; margin-right: 7px; background: url(../../assets/scarecrow.png) center/contain no-repeat; }
 .message.human { align-self: flex-end; }
 .human strong { text-align: right; }
 .human p { background: #f0dfcb; border-color: #d6bea4; border-radius: 12px 3px 12px 12px; }
@@ -131,12 +138,11 @@ article:has(> #intake:not([hidden])), #intake, #report, #report .draft {
 @media (max-width: 760px) {
   #root:has(#workspace) > header { gap: 6px; padding-inline: 10px; }
   header .account { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  header .brand { flex: none; gap: 5px; }
   .header-action { gap: .25rem; padding-inline: .45rem; }
   #root:has(#workspace) > header { position: sticky; top: 0; z-index: 1; }
   #workspace { grid-template-columns: minmax(0,1fr); }
   aside { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 14px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
-  #case-search, aside h2, nav, #no-matches { grid-column: 1/-1; }
+  .case-search-group, aside h2, nav, #no-matches { grid-column: 1/-1; }
   aside h2 { margin: 3px 0; }
   nav { max-height: 112px; }
   nav button { padding: 5px 10px; }

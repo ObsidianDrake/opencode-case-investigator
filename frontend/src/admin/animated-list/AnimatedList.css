@@ -130,40 +130,6 @@
   object-fit: cover;
 }
 
-.animated-list__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.animated-list__title {
-  overflow: hidden;
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.animated-list__description {
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 1.35;
-  color: var(--al-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.animated-list__meta {
-  flex: none;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--al-muted);
-}
-
 .animated-list__rim {
   position: absolute;
   inset: 0;

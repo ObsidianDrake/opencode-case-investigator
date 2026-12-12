@@ -1,49 +1,76 @@
-import { useEffect, useState } from 'react';
-import SiteSelect from './SiteSelect';
+import { useEffect, useId, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import Markdown from '../shared/Markdown';
+import HostTabs, { HostRefresh } from './HostTabs';
 
 export default function SkillBrowser({ sites, api }) {
-  const [site, setSite] = useState(sites[0]);
+  return <HostTabs sites={sites}>{site => <HostSkills site={site} api={api} />}</HostTabs>;
+}
+
+function HostSkills({ site, api }) {
   const [skills, setSkills] = useState(null);
   const [selected, setSelected] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    api('admin/skill-previews?' + new URLSearchParams({ site }), {
-      signal: controller.signal, cache: 'no-store'
-    }).then(items => {
-      if (!controller.signal.aborted) setSkills(items);
-    }).catch(err => {
-      if (!controller.signal.aborted) setError(err.message);
-    });
+    const { signal } = controller;
+    setLoading(true);
+    setError('');
+    api('admin/skill-previews?' + new URLSearchParams({ site }), { signal, cache: 'no-store' })
+      .then(items => {
+        if (signal.aborted) return;
+        setSkills(items);
+        setSelected(name => items.some(item => item.name === name) ? name : items[0]?.name || '');
+      })
+      .catch(err => { if (!signal.aborted) setError(err.message); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [site, revision, api]);
 
-  function reload(nextSite) {
-    setError('');
-    setSkills(null);
-    setSite(nextSite);
-    setRevision(n => n + 1);
-  }
-  const active = skills?.find(item => item.name === selected) || skills?.[0];
-  return <section className="skill-browser">
-    <div className="skill-toolbar">
-      <h2>已載入的 Skills</h2>
-      <SiteSelect sites={sites} site={site} onChange={reload} />
-      <button type="button" onClick={() => reload(site)}>重新讀取</button>
-    </div>
-    {active ? <div className="skill-layout">
-      <nav className="skill-list" aria-label="已載入的 Skills">
-        {skills.map(item => <button type="button" key={item.name} aria-current={active.name === item.name}
-          onClick={() => setSelected(item.name)}>{item.name}</button>)}
-      </nav>
-      <section className="skill-document" key={site + '/' + active.name} aria-label={active.name + ' 的內容'}>
-        <h3>{active.name}</h3>
-        {active.description && <p>{active.description}</p>}
-        {active.location && <div className="skill-path">{active.location}</div>}
-        {active.content?.trim() ? <Markdown text={active.content} /> : <p role="status">OpenCode 未提供這個 Skill 的正文。</p>}
+  const active = skills?.find(item => item.name === selected);
+  return <>
+    <HostRefresh site={site} loading={loading} onClick={() => setRevision(n => n + 1)} />
+    <div className="skill-layout">
+      <section className="skill-card">
+        <div className="skill-list-heading"><h2>已載入的 Skills</h2>
+          {skills && <span>{skills.length} 項</span>}
+        </div>
+        {error && <p className="skill-status" role="alert">{error}</p>}
+        {skills?.length > 0 ? <SkillList skills={skills} selected={selected} onSelect={setSelected} />
+          : !error && <p className="skill-status" role="status" data-pending={!skills || undefined}>
+          {skills ? '此主機尚未載入任何 Skill。' : '正在讀取 Skills…'}
+        </p>}
       </section>
-    </div> : <p className="skill-status" data-pending={!skills && !error ? true : undefined} role="status">{error || (skills ? '此主機尚未載入任何 Skill。' : '正在讀取 Skills…')}</p>}
-  </section>;
+      <section className="skill-card skill-preview" aria-label="Skill 文件">
+        <h2>{active?.name || 'Skill 文件'}</h2>
+        {active && <div className="skill-document" key={active.name}>
+          {active.description && <p>{active.description}</p>}
+          {active.location && <div className="skill-path">{active.location}</div>}
+          {active.content?.trim() ? <Markdown text={active.content} /> : <p role="status">OpenCode 未提供這個 Skill 的正文。</p>}
+        </div>}
+      </section>
+    </div>
+  </>;
+}
+
+function SkillList({ skills, selected, onSelect }) {
+  const [preview, setPreview] = useState(null);
+  const highlightId = useId();
+  const reduced = useReducedMotion();
+  const highlighted = skills.some(item => item.name === preview) ? preview : selected;
+
+  return <motion.nav layoutScroll className="skill-list" aria-label="已載入的 Skills"
+    onPointerLeave={() => setPreview(null)} onBlur={() => setPreview(null)}>
+    {skills.map(({ name }) => <button type="button" key={name} aria-current={selected === name}
+      onPointerEnter={() => setPreview(name)} onFocus={() => setPreview(name)} onClick={() => onSelect(name)}>
+      {highlighted === name && <motion.span className="skill-list-highlight" aria-hidden="true"
+        layoutId={highlightId} transition={{ duration: reduced ? 0 : 0.22, ease: [0.23, 1, 0.32, 1] }} />}
+      <span className="skill-list-name">{name}</span>
+      <svg className="skill-list-check" aria-hidden="true" viewBox="0 0 16 16">
+        <path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>)}
+  </motion.nav>;
 }

@@ -3,7 +3,9 @@ import api from './api';
 import Login from './auth/Login';
 import useSessionRefresh from './auth/useSessionRefresh';
 import CaseSidebar from './investigations/CaseSidebar';
-import MessageForm, { draftKeyFor } from './investigations/MessageForm';
+import MessageForm, { draftKeyFor, EnterPreferenceProvider } from './investigations/MessageForm';
+import IntakePreloader from './investigations/IntakePreloader';
+import IntakeHeading from './investigations/IntakeHeading';
 import IntakeThemePicker from './investigations/IntakeThemePicker';
 import SwipeToast from './investigations/SwipeToast';
 import Thread from './investigations/Thread';
@@ -34,11 +36,17 @@ export default function App() {
   const [casesOpen, setCasesOpen] = useState(() => window.innerWidth > 760);
   const [view, setView] = useState('intake');
   const [thread, setThread] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState(null);
+  const busy = operation !== null;
+  const preparingCase = operation === 'create-case';
+  const [reveal, setReveal] = useState(false);
+  const showingCurtain = preparingCase || reveal;
   const pendingTurns = useRef(new Set());
+  const [pendingFeedback, setPendingFeedback] = useState({});
   const caseListVersion = useRef(0);
   const selectedCase = useRef(null);
   const caseRequest = useRef(null);
+  const programRequest = useRef(null);
   const [loadingCase, setLoadingCase] = useState(null);
   const detailVersion = useRef(0);
   const [notice, setNotice] = useState(null);
@@ -48,6 +56,13 @@ export default function App() {
   }, []);
   const locked = useRef(false);
 
+  useEffect(() => {
+    if (!reveal) return;
+    // Background tabs can suppress the animationend event.
+    const timer = setTimeout(() => setReveal(false), 850);
+    return () => clearTimeout(timer);
+  }, [reveal]);
+
   useSessionRefresh(user, caseListVersion, setCases, setUser, setStatus);
 
   function cancelCaseRequest() {
@@ -56,15 +71,14 @@ export default function App() {
     setLoadingCase(null);
   }
 
-  async function act(work, { pendingMessage = '處理中…', errorTitle } = {}) {
+  async function act(work, { errorTitle, operation = 'working' } = {}) {
     if (locked.current) return false;
     cancelCaseRequest();
     locked.current = true;
-    setBusy(true);
-    if (pendingMessage !== null) setNotice(pendingMessage ? { message: pendingMessage, pending: true } : null);
+    setOperation(operation);
+    setStatus('');
     try {
       await work();
-      setStatus('');
       return true;
     } catch (error) {
       if (error.status === 401) setUser(null);
@@ -72,7 +86,7 @@ export default function App() {
       return false;
     } finally {
       locked.current = false;
-      setBusy(false);
+      setOperation(null);
     }
   }
 
@@ -147,7 +161,7 @@ export default function App() {
       } finally {
         setUser(me);
       }
-    }, { pendingMessage: '' });
+    });
   }, []);
 
   useEffect(() => {
@@ -171,7 +185,10 @@ export default function App() {
     return () => window.removeEventListener('popstate', restorePage);
   }, [user, cases, thread, view]);
 
-  useEffect(() => () => caseRequest.current?.abort(), [user]);
+  useEffect(() => () => {
+    caseRequest.current?.abort();
+    programRequest.current?.abort();
+  }, [user]);
 
   async function turn(id, body) {
     if (pendingTurns.current.has(id)) return false;
@@ -210,6 +227,7 @@ export default function App() {
   function createCase(data) {
     return act(async () => {
       const created = await api('cases', { method: 'POST', body: data });
+      setReveal(true);
       const { id, sid, program, session_title, can_reply } = created;
       caseListVersion.current++;
       setCases(list => [{ id, sid, program, session_title, can_manage: can_reply }, ...list]);
@@ -218,7 +236,7 @@ export default function App() {
       setThread(created);
       setView('thread');
       void turn(id);
-    }, { pendingMessage: null, errorTitle: '無法建立調查' });
+    }, { operation: 'create-case', errorTitle: '無法建立調查' });
   }
 
   function deleteCase(id) {
@@ -234,20 +252,45 @@ export default function App() {
     });
   }
 
-  function switchView(next) {
-    return act(async () => { setPrograms(await api('programs')); setCaseUrl(null); setView(next); }, { pendingMessage: '' });
+  async function startInvestigation() {
+    if (locked.current) return;
+    cancelCaseRequest();
+    setStatus('');
+    setCaseUrl(null);
+    setView('intake');
+
+    if (programRequest.current) return;
+    const request = new AbortController();
+    programRequest.current = request;
+    try {
+      const mappings = await api('programs', { signal: request.signal });
+      if (!request.signal.aborted) setPrograms(mappings);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (error.status === 401) setUser(null);
+      if (selectedCase.current === null || error.status === 401) setStatus(error.message, '無法更新程式清單');
+    } finally {
+      programRequest.current = null;
+    }
   }
 
-  function startInvestigation() {
-    return switchView('intake');
-  }
-
-  function saveFeedback(id, outcome) {
-    return act(async () => {
+  async function saveFeedback(id, outcome) {
+    if (Object.hasOwn(pendingFeedback, id)) return;
+    setPendingFeedback(current => ({ ...current, [id]: outcome }));
+    try {
       const { feedback } = await api('cases/' + id + '/feedback', { method: 'PUT',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outcome }) });
       setThread(current => current?.id === id ? { ...current, feedback } : current);
-    });
+    } catch (error) {
+      if (error.status === 401) setUser(null);
+      if (selectedCase.current === id || error.status === 401) setStatus(error.message, '無法儲存案件回饋');
+    } finally {
+      setPendingFeedback(current => {
+        const remaining = { ...current };
+        delete remaining[id];
+        return remaining;
+      });
+    }
   }
 
   function renameCase(id, values) {
@@ -260,32 +303,32 @@ export default function App() {
     });
   }
 
-  const showIntakeWarning = user && view === 'intake' && notice && !notice.pending;
+  const warning = notice && <SwipeToast key={notice.id} title={notice.title} message={notice.message}
+    onDismiss={() => setNotice(current => current === notice ? null : current)} />;
   const currentCase = cases.find(c => c.id === thread?.id);
-  const inInvestigation = view === 'intake' || view === 'thread';
-  const header = <Header inInvestigation={inInvestigation} inThread={view === 'thread'} themePicker={inInvestigation && <IntakeThemePicker
-      themes={intakeThemes} value={intakeTheme} onChange={changeIntakeTheme} />} user={user} busy={busy} startInvestigation={startInvestigation}
-      openSettings={() => location.assign('setting')}
-      logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />;
-  return <>
-    {!inInvestigation && header}
-    <main className={user === undefined ? 'session-pending' : undefined}><p id="status" role="status">{!showIntakeWarning && notice?.message}</p>
-      {user === null && <Login />}
-      {user && <div id="workspace" data-theme={inInvestigation ? intakeTheme : undefined} className={inInvestigation && !casesOpen ? 'cases-closed' : ''}>
-        {showIntakeWarning && <SwipeToast key={notice.id} title={notice.title} message={notice.message}
-          onDismiss={() => setNotice(current => current === notice ? null : current)} />}
-        <CaseSidebar inInvestigation={inInvestigation} cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
-          open={casesOpen} onToggle={() => setCasesOpen(!casesOpen)} startInvestigation={startInvestigation}
-          openCase={openCase} loadingCase={loadingCase} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />
-        <article>
-          {inInvestigation && header}
-          <section id="intake" hidden={view !== 'intake'}><h1 className="intake-heading">開始新的調查</h1>
+  return <main className={user === undefined ? 'session-pending' : undefined}>
+    {!user && warning}
+    {user === null && <Login />}
+    {user && showingCurtain && <IntakePreloader theme={intakeTheme} reveal={reveal} onRevealed={() => setReveal(false)} />}
+    {user && <div id="workspace" inert={showingCurtain} aria-busy={preparingCase || undefined} data-theme={intakeTheme} className={casesOpen ? '' : 'cases-closed'}>
+      {warning}
+      <CaseSidebar cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
+        open={casesOpen} onToggle={() => setCasesOpen(!casesOpen)} startInvestigation={startInvestigation}
+        openCase={openCase} loadingCase={loadingCase} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />
+      <article>
+        <EnterPreferenceProvider key={user.id} userId={user.id}>
+          <Header inThread={view === 'thread'} user={user} busy={busy} startInvestigation={startInvestigation}
+            themePicker={<IntakeThemePicker themes={intakeThemes} value={intakeTheme} onChange={changeIntakeTheme} />}
+            openSettings={() => location.assign('setting')}
+            logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />
+          <section id="intake" hidden={view !== 'intake'}>
+            <IntakeHeading />
             <MessageForm draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
           </section>
           {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
-            saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
-        </article>
-      </div>}
-    </main>
-  </>;
+            pendingFeedback={pendingFeedback[thread.id]} saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
+        </EnterPreferenceProvider>
+      </article>
+    </div>}
+  </main>;
 }

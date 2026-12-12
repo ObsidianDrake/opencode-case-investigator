@@ -3,11 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import AnimatedList from './animated-list/AnimatedList';
 import terminalIcon from '../../assets/terminal.svg';
 import SearchPicker from './SearchPicker';
+import DeleteConfirmation from '../shared/DeleteConfirmation';
 
 const pageSize = 20;
 
 export default function ProgramIndex({ programs, remove, ...formProps }) {
   const [editor, setEditor] = useState(null);
+  const [deleteName, setDeleteName] = useState(null);
+  const searchInput = useRef(null);
   const [query, setQuery] = useState('');
   const [repository, setRepository] = useState('');
   const [skill, setSkill] = useState('');
@@ -39,7 +42,7 @@ export default function ProgramIndex({ programs, remove, ...formProps }) {
     <section className="program-catalog" id="programs" aria-label="程式索引清單">
       <div className="catalog-controls">
         <label className="catalog-search">關鍵字
-          <input type="search" value={query} placeholder="搜尋程式名稱、路徑、Repository 或 Skill"
+          <input ref={searchInput} type="search" value={query} placeholder="搜尋程式名稱、路徑、Repository 或 Skill"
             onChange={event => { setQuery(event.target.value); setPage(1); }} />
         </label>
         <label>Repository<select value={repository} onChange={event => { setRepository(event.target.value); setPage(1); }}>
@@ -74,9 +77,8 @@ export default function ProgramIndex({ programs, remove, ...formProps }) {
           <div role="gridcell" aria-label="Skills" className="catalog-tags">{p.skills?.map(name => <span key={name}>{name}</span>)}</div>
           <div role="gridcell" className="catalog-actions">
             <button disabled={formProps.busy} aria-label={`編輯 ${p.name}`} onClick={() => setEditor(p)}>編輯</button>
-            <button disabled={formProps.busy} aria-label={`刪除 ${p.name}`} onClick={() => {
-              if (confirm('刪除 ' + p.name + ' 的程式對應？')) remove(p.name);
-            }}>刪除</button>
+            <button type="button" disabled={formProps.busy} aria-haspopup="dialog" aria-label={`刪除 ${p.name}`}
+              onClick={() => setDeleteName(p.name)}>刪除</button>
           </div>
         </>} /> : <p className="catalog-empty">{programs.length ? '沒有符合條件的程式。' : '尚未建立程式。'}</p>}
       {pages > 1 && <nav className="catalog-pages" aria-label="索引分頁">
@@ -85,6 +87,13 @@ export default function ProgramIndex({ programs, remove, ...formProps }) {
         <button disabled={current === pages} onClick={() => setPage(current + 1)}>下一頁</button>
       </nav>}
     </section>
+    {deleteName !== null && <DeleteConfirmation title="刪除程式索引？" name={deleteName}
+      description="刪除後，建立新調查時將無法選用這個程式。既有案件會保留。"
+      disabled={formProps.busy} onDismiss={() => setDeleteName(null)} onConfirm={() => {
+        setDeleteName(null);
+        remove(deleteName);
+        requestAnimationFrame(() => searchInput.current?.focus());
+      }} />}
     {editor && <ProgramDialog editing={editor} {...formProps} close={() => setEditor(null)} />}
   </>;
 }

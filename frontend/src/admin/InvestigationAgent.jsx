@@ -1,26 +1,12 @@
-import { useEffect, useState } from 'react';
-import api from '../api';
 import Markdown from '../shared/Markdown';
 
-export default function InvestigationAgent({ site }) {
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    api('admin/investigation-agent?' + new URLSearchParams({ site }), {
-      signal: controller.signal, cache: 'no-store'
-    }).then(data => {
-      if (!controller.signal.aborted) setResult(data);
-    }).catch(error => {
-      if (!controller.signal.aborted) setResult({ error: error.message });
-    });
-    return () => controller.abort();
-  }, [site, revision]);
-
+export default function InvestigationAgent({ prompt, error }) {
   return <section className="agent-settings">
-    <h2>investigate-web 查案指令</h2>
-    <p>顯示所選主機在預設工作目錄載入的 agent 指令。個別案件使用該案的執行目錄。</p>
-    <button type="button" onClick={() => { setResult(null); setRevision(n => n + 1); }}>重新讀取指令</button>
-    {result?.prompt ? <Markdown text={result.prompt} /> : <p role="status">{result?.error || '正在讀取查案指令…'}</p>}
+    <h2>查案指令 <code>investigate-web</code></h2>
+    <p>顯示此主機在預設工作目錄載入的指令。個別案件使用該案的執行目錄。</p>
+    <div className="agent-document">
+      {error && <p role="status">{error}</p>}
+      {prompt ? <Markdown text={prompt} /> : !error && <p role="status">正在讀取查案指令…</p>}
+    </div>
   </section>;
 }

@@ -30,11 +30,15 @@ make executable
 
 `make venv` 與依賴安裝會重用有效的 `backend/venv`，不會重新建立或切換其 Python。若出現環境不完整、缺少 pip 或版本不符的訊息，請先退出已啟用的虛擬環境，將舊目錄移到備份位置，再用 `make venv PYTHON=/absolute/path/to/python3.9` 建立環境，接著執行 `make`。請確認該直譯器包含 `ensurepip`／venv 支援；Debian／Ubuntu 可安裝與該直譯器版本相符的 venv 套件。使用絕對路徑可避免 PATH 中舊 venv 的同名指令指向錯誤版本。
 
-### 從 GitHub Actions 下載 RHEL 8 執行檔
+### 從 GitHub Releases 下載 RHEL 8 x86_64 執行檔
 
-推送到 `main`、推送 `v` 開頭的 tag，或手動點選 **Actions → Build RHEL 8 binary → Run workflow**，都會建置 x86_64 版本。流程在 AlmaLinux 8.10 使用 Python 3.9.10 執行後端測試與打包，再以一般使用者在 Red Hat UBI 8.10 啟動成品。首頁、前端 JavaScript 和登入前的 API 回應通過檢查後，成品會出現在該次執行的 **Artifacts**。
+在 GitHub 的 **Releases → Draft a new release** 選擇或建立 tag，按 **Publish release**。流程會從該 tag 建置前端，在 AlmaLinux 8.10 使用 Python 3.9.10 執行後端測試與打包，再以一般使用者在 Red Hat UBI 8.10 啟動驗證。成功後，該版本的 **Assets** 會列出：
 
-下載並解開 `case-investigator-rhel8-x86_64` artifact 的 ZIP，在 RHEL 8 x86_64 主機執行以下指令。執行檔已包含 Python 與前端。服務帳號的環境需提供 Git，以供開案時更新 repository。
+- `case-investigator-rhel8-x86_64` 為 RHEL 8 x86_64 單檔執行檔。直接下載後，執行 `chmod +x case-investigator-rhel8-x86_64` 即可加上執行權限。
+- `case-investigator-rhel8-x86_64.tar.gz` 包含有執行權限的 `case-investigator` 與 `config.example.yml`。
+- `case-investigator-rhel8-x86_64.tar.gz.sha256` 用於驗證壓縮檔。
+
+推送到 `main`、推送 `v` 開頭的 tag 或手動執行 **Actions → Build RHEL 8 binary → Run workflow**，也能從該次執行的 **Artifacts** 下載壓縮檔及校驗檔。從 Release 下載這兩個檔案，或解開 Actions artifact 的 ZIP 後，可在 RHEL 8 x86_64 主機執行以下指令。執行檔已包含 Python 與前端。服務帳號的環境需提供 Git，以供開案時更新 repository。
 
 ```sh
 sha256sum -c case-investigator-rhel8-x86_64.tar.gz.sha256

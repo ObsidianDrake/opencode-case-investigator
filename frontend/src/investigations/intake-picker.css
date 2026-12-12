@@ -1,0 +1,39 @@
+.program-input { margin-bottom:16px; }
+.program-input label { font-weight:650; }
+.program-input [role=alert] { color:var(--brick); margin:4px 0 0; }
+.intake-picker-control { position:relative; margin-top:6px; }
+.intake-picker-control input { margin:0; padding-right:44px; border-radius:9px; }
+.intake-picker-control input[aria-expanded=true] {
+  border-color:var(--brick); outline:2px solid color-mix(in srgb,var(--brick) 20%, transparent); outline-offset:0;
+}
+.intake-picker-toggle {
+  position:absolute; inset:3px 3px auto auto; height:calc(100% - 6px); width:34px;
+  padding:0; display:grid; place-items:center; background:transparent; border:0; color:var(--muted); border-radius:6px;
+}
+.intake-picker-toggle .theme-chevron { margin:0; transition:transform 160ms ease; }
+.intake-picker-toggle[aria-expanded=true] .theme-chevron { transform:rotate(225deg); }
+.intake-picker-menu {
+  --row-height:38px; position:absolute; z-index:4; inset-inline:0; top:calc(100% + 5px);
+  padding:5px; max-height:calc(5 * var(--row-height) + 12px); overflow-y:auto; overscroll-behavior:contain;
+  border:1px solid var(--line); border-radius:12px; background:var(--sheet); color:var(--ink);
+  box-shadow:0 9px 24px rgb(12 18 30 / 15%); scrollbar-width:thin; scrollbar-color:var(--line) var(--sheet);
+}
+.intake-picker-menu ul { position:relative; isolation:isolate; list-style:none; margin:0; padding:0; }
+.intake-picker-menu ul::before {
+  content:""; position:absolute; z-index:-1; inset:0 0 auto; height:var(--row-height); border-radius:7px;
+  background:var(--hover); opacity:0; transform:translateY(calc(var(--row) * 100%)); pointer-events:none;
+}
+.intake-picker-menu ul[data-highlight]::before { opacity:1; }
+.intake-picker-menu li {
+  height:var(--row-height); display:flex; align-items:center; gap:12px; padding:0 12px;
+  font-size:14px; cursor:pointer;
+}
+.intake-picker-menu li > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.intake-picker-menu li[aria-selected=true] { font-weight:650; }
+.intake-picker-check { margin-inline-start:auto; color:var(--brick); }
+.intake-picker-menu p { padding:8px 12px; margin:0; color:var(--muted); font-size:14px; }
+@media (prefers-reduced-motion:no-preference) {
+  .intake-picker-menu:not([hidden]) { transform-origin:top; animation:intake-picker-in 140ms ease-out; }
+  .intake-picker-menu ul::before { transition:transform 170ms ease-out, opacity 100ms; }
+  @keyframes intake-picker-in { from { opacity:0; transform:translateY(-3px) scaleY(.96); } }
+}

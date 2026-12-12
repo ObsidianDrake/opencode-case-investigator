@@ -1,0 +1,18 @@
+.host-dashboard { position:relative; }
+.host-bar { display:flex; align-items:center; gap:20px; min-height:54px; padding-right:124px; border-bottom:1px solid var(--edge); }
+.host-label { color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap; }
+.host-tabs { display:flex; align-self:stretch; gap:4px; overflow-x:auto; scrollbar-width:thin; }
+.host-tab { position:relative; display:grid; place-items:center; padding:0 16px; cursor:pointer;
+  color:var(--muted); white-space:nowrap; font:600 15px/1.4 system-ui,sans-serif; }
+.host-tab[data-selected], .host-tab[data-hovered] { color:var(--ink); }
+.host-tab[data-disabled] { opacity:.5; cursor:default; }
+.host-tab[data-focus-visible] { outline:2px solid var(--amber); outline-offset:-4px; border-radius:6px; }
+.host-tab-indicator { position:absolute; bottom:0; left:10px; right:10px; height:3px; border-radius:4px; background:var(--mint); }
+.settings-page .host-refresh { position:absolute; top:8px; right:0; display:inline-flex; align-items:center; gap:8px;
+  border:1px solid var(--edge); background:#29252f; color:var(--ink); font-size:14px; min-height:36px; }
+.host-refresh svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+@media (prefers-reduced-motion:no-preference) {
+  .host-tab-indicator { transition:translate 180ms ease, width 180ms ease; }
+  .host-refresh svg[data-loading=true] { animation:host-refresh-spin 1s linear infinite; }
+  @keyframes host-refresh-spin { to { transform:rotate(360deg); } }
+}

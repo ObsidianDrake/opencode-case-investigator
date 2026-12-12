@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -76,3 +78,32 @@ jobs:
           path: ${{ runner.temp }}/release/
           if-no-files-found: error
           compression-level: 0
+
+  publish:
+    name: Attach RHEL 8 x86_64 binary to Release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: case-investigator-rhel8-x86_64
+          path: release
+
+      - name: Upload verified assets to the published tag
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          binary=case-investigator-rhel8-x86_64
+          archive="$binary.tar.gz"
+          sha256sum --check "$archive.sha256"
+          tar -xOzf "$archive" case-investigator > "$binary"
+          gh release upload --clobber -- "$RELEASE_TAG" \
+            "$binary#RHEL 8 x86_64 binary ($RELEASE_TAG)" \
+            "$archive#RHEL 8 x86_64 binary and example configuration (.tar.gz)" \
+            "$archive.sha256#SHA-256 checksum for the .tar.gz archive"

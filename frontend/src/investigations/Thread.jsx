@@ -12,12 +12,12 @@ const feedbackLabels = { resolved: '已解決', partial: '部分有幫助', unre
 // Clockwise phase of each cell in the 3×3 Lattice Loader orbit.
 const orbitPhases = [0, 1, 2, 7, null, 3, 6, 5, 4];
 
-function CaseFeedback({ value, busy, onSave }) {
-  return <fieldset className="case-feedback" disabled={busy}>
+function CaseFeedback({ value, busy, saving, onSave }) {
+  return <fieldset className="case-feedback" disabled={busy} aria-busy={saving}>
     <legend>案件回饋</legend>
     {Object.entries(feedbackLabels).map(([outcome, label]) =>
-      <button key={outcome} type="button" aria-pressed={value === outcome}
-        onClick={() => onSave(value === outcome ? null : outcome)}>{label}</button>)}
+      <button key={outcome} type="button" aria-pressed={value === outcome} aria-disabled={saving || undefined}
+        onClick={() => !saving && onSave(value === outcome ? null : outcome)}>{label}</button>)}
   </fieldset>;
 }
 
@@ -54,7 +54,7 @@ function ThinkingText({ text, live, children }) {
   </div>;
 }
 
-export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, saveFeedback, retry, reply, refresh, onError }) {
+export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, pendingFeedback, saveFeedback, retry, reply, refresh, onError }) {
   const [heroOpen, setHeroOpen] = useState(true);
   const lastMessage = thread.messages.at(-1);
   const pending = lastMessage?.author !== '@agent';
@@ -63,7 +63,17 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
   const running = Boolean(thinking || activity);
   const [idleReplyOpen, setIdleReplyOpen] = useState(() => window.innerWidth > 760);
   const [runningReplyOpen, setRunningReplyOpen] = useState(false);
-  const replyOpen = running ? runningReplyOpen : idleReplyOpen;
+  const [beam, setBeam] = useState(null);
+  useEffect(() => {
+    if (beam === null) return;
+    const timer = setTimeout(() => setBeam(null), 720);
+    return () => clearTimeout(timer);
+  }, [beam]);
+  function sendReply(data) {
+    setBeam(performance.now());
+    return reply(data);
+  }
+  const replyOpen = running ? runningReplyOpen || beam !== null : idleReplyOpen;
   useEffect(() => { if (!running) setRunningReplyOpen(false); }, [running]);
   const manualHeading = useRef(false);
   const log = useRef(null);
@@ -101,7 +111,7 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
     for (const message of messages.children) observer.observe(message);
     return () => observer.disconnect();
   }, [thread.messages, heroOpen]);
-  useLayoutEffect(() => { log.current.scrollTop = log.current.scrollHeight; }, [thread, outgoing]);
+  useLayoutEffect(() => { log.current.scrollTop = log.current.scrollHeight; }, [lastMessage?.id, outgoing]);
   const [reportedUsage, setReportedUsage] = useState(null);
   const usage = reportedUsage?.source === thread.token_usage ? reportedUsage.value : thread.token_usage;
   useEffect(() => {
@@ -186,13 +196,18 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
     {thread.can_reply && <aside className="reply-panel" aria-label="回覆案件">
       <div className="reply-heading">{replyOpen && <h2>追問案件</h2>}
       <PanelToggle side="right" open={replyOpen} controls="reply-content" label="回覆欄"
-        onClick={() => running ? setRunningReplyOpen(!replyOpen) : setIdleReplyOpen(!replyOpen)} /></div>
+        onClick={() => {
+          setBeam(null);
+          if (running) setRunningReplyOpen(!replyOpen);
+          else setIdleReplyOpen(!replyOpen);
+        }} /></div>
       <div id="reply-content" hidden={!replyOpen}>
-      {pending
+      {pending && beam === null
       ? !running && <button id="retry" disabled={busy} onClick={retry}>重新取得回覆</button>
-      : <MessageForm draftKey={draftKey} draftRef={replyDraft} busy={busy || running} onSend={reply} onError={onError} />}
+      : <MessageForm draftKey={draftKey} draftRef={replyDraft} busy={busy || running || pending} beam={beam} onSend={sendReply} onError={onError} />}
       {thread.can_rate && !pending && !running &&
-        <CaseFeedback value={thread.feedback} busy={busy} onSave={saveFeedback} />}
+        <CaseFeedback value={pendingFeedback === undefined ? thread.feedback : pendingFeedback}
+          saving={pendingFeedback !== undefined} busy={busy} onSave={saveFeedback} />}
       </div>
     </aside>}
   </section>;

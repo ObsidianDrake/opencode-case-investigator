@@ -78,6 +78,7 @@ export default function GlideSelect({
   rememberPosition = true,
   disabled = false,
   ariaLabel = 'Select',
+  triggerId,
   className = ''
 }) {
   const items = options.map(norm);
@@ -250,6 +251,7 @@ export default function GlideSelect({
       }}
     >
       <button
+        id={triggerId}
         ref={triggerRef}
         type="button"
         role="combobox"
@@ -258,6 +260,7 @@ export default function GlideSelect({
         aria-controls={phase === 'closed' ? undefined : `${id}-list`}
         aria-activedescendant={active !== null ? `${id}-${active}` : undefined}
         aria-label={ariaLabel + (selected >= 0 ? ` · ${textOf(items[selected])}` : '')}
+        title={selected >= 0 ? textOf(items[selected]) : undefined}
         disabled={disabled}
         className="glide-select__trigger"
         onClick={e => {
