@@ -7,7 +7,7 @@ export default function HostTabs({ sites, lockSelection = false, children }) {
   const labelId = useId();
   return <Tabs className="host-dashboard" selectedKey={site} onSelectionChange={setSite}>
     <div className="host-bar">
-      <span className="host-label" id={labelId}>執行主機</span>
+      <span className="host-label" id={labelId}>程式執行位置</span>
       <TabList className="host-tabs" aria-labelledby={labelId}>
         {sites.map(host => <Tab className="host-tab" key={host} id={host} isDisabled={lockSelection && site !== host}>
           {host}<SelectionIndicator className="host-tab-indicator" />

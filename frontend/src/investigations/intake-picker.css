@@ -1,5 +1,5 @@
 .program-input { margin-bottom:16px; }
-.program-input label { font-weight:650; }
+.program-input label, .intake-host legend { font-weight:650; }
 .program-input [role=alert] { color:var(--brick); margin:4px 0 0; }
 .intake-picker-control { position:relative; margin-top:6px; }
 .intake-picker-control input { margin:0; padding-right:44px; border-radius:9px; }

@@ -168,15 +168,15 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
         error={invalidField === 'program' && '請從清單選擇已登錄的程式。'}
         onChange={name => { saveField('program', name); setProgram(name); setInvalidField(''); }} />
       {sites.length > 1 && <fieldset className="intake-host" disabled={busy}>
-        <legend>執行主機 <small>必填</small></legend>
+        <legend>程式執行位置 <small>必填</small></legend>
         <input type="hidden" name="site" value={site} />
-        <JellyRadio items={sites} value={site} ariaLabel="執行主機" required disabled={busy}
+        <JellyRadio items={sites} value={site} ariaLabel="程式執行位置" required disabled={busy}
           chipColor="var(--sheet)" activeColor="var(--brick)" textColor="var(--ink)" activeTextColor="var(--on-action)"
           invalid={invalidField === 'site'} describedBy={invalidField === 'site' ? 'intake-site-error' : undefined}
           onChange={name => { saveField('site', name); setSite(name); setInvalidField(''); }} />
-        {invalidField === 'site' && <p id="intake-site-error" role="alert">請選擇執行主機。</p>}
+        {invalidField === 'site' && <p id="intake-site-error" role="alert">請選擇程式執行位置。</p>}
       </fieldset>}
-      <label>程式執行位置 <small>必填</small>
+      <label>程式執行路徑 <small>必填</small>
         <span className="path-field">
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4h5l2 2H19a2 2 0 0 1 2 2v2M3 8h17a1 1 0 0 1 1 1.2l-1.3 8.2a2 2 0 0 1-2 1.6H5a2 2 0 0 1-2-2Z" />
