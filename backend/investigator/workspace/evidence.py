@@ -24,7 +24,6 @@ class WorkspaceError(Exception):
 REPOSITORY = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 
-TEMP_ROOTS = tuple(Path("/tmp" + suffix) for suffix in ("", "1", "2", "3", "4", "5", "6"))
 TEMP_NAME = re.compile(r"case-investigator-[0-9a-f]{32}")
 MIN_FREE = 1024 ** 3
 
@@ -130,8 +129,8 @@ def publish_workspace(handle):
         group_mode(Path(directory), gid, 0o770)
 
 
-def temp_workspace(path):
-    return path.parent in TEMP_ROOTS and bool(TEMP_NAME.fullmatch(path.name))
+def temp_workspace(path, root):
+    return root is not None and path.parent == Path(root) and bool(TEMP_NAME.fullmatch(path.name))
 
 
 def is_case_workspace(path):
@@ -139,61 +138,66 @@ def is_case_workspace(path):
 
 
 @contextmanager
-def workspace_handle(path):
+def workspace_handle(path, root):
     # Keep filesystem writes anchored even if someone renames a shared parent.
     with directory_handle(path) as handle:
         info = handle.stat()
-        shared = temp_workspace(path) or (is_case_workspace(path) and info.st_gid == path.parent.stat().st_gid)
+        shared = temp_workspace(path, root) or (is_case_workspace(path) and info.st_gid == path.parent.stat().st_gid)
         if (info.st_uid != os.geteuid() or handle.resolve() != path
                 or info.st_mode & (0o002 if shared else 0o022)):
             raise WorkspaceError(403, "案件目錄已變更，請確認路徑與權限。")
         yield handle
 
 
-def allocate_workspace():
-    failures = []
-    for parent in TEMP_ROOTS:
+def checked_root(workspace_root):
+    parent = Path(workspace_root)
+    try:
+        mode = parent.lstat().st_mode
+        if (not stat.S_ISDIR(mode) or parent.resolve(strict=True) != parent
+                or (mode & 0o022 and not mode & stat.S_ISVTX)):
+            raise WorkspaceError(503, f"workspace_root 必須是實體目錄，群組或其他人可寫時須設 sticky bit：{parent}")
+    except (OSError, RuntimeError) as error:
+        raise WorkspaceError(503, f"{socket.gethostname()} 無法存取 workspace_root：{parent}") from error
+    return parent
+
+
+def allocate_workspace(workspace_root):
+    parent = checked_root(workspace_root)
+    try:
+        if shutil.disk_usage(parent).free < MIN_FREE:
+            raise WorkspaceError(503, f"workspace_root 可用空間少於 1 GiB：{parent}")
+        # Publish only after placing a marker so concurrent sweeps skip us.
+        staging = Path(tempfile.mkdtemp(prefix=".case-creating-", dir=parent))
         try:
-            mode = parent.lstat().st_mode
-            if not stat.S_ISDIR(mode) or (mode & 0o022 and not mode & stat.S_ISVTX):
-                failures.append(f"{parent}: 不安全的暫存目錄")
-                continue
-            if shutil.disk_usage(parent).free < MIN_FREE:
-                failures.append(f"{parent}: 少於 1 GiB")
-                continue
-            # Publish only after placing a marker so concurrent sweeps skip us.
-            staging = Path(tempfile.mkdtemp(prefix=".case-creating-", dir=parent))
+            (staging / ".workspace").touch()
+            workspace = parent / ("case-investigator-" + uuid.uuid4().hex)
+            staging.rename(workspace)
+            # Only a successful allocation triggers a sweep on this disk.
             try:
-                (staging / ".workspace").touch()
-                workspace = parent / ("case-investigator-" + uuid.uuid4().hex)
-                staging.rename(workspace)
-                # Only a successful allocation triggers a sweep on this disk.
-                try:
-                    with os.scandir(parent) as siblings:
-                        for sibling in siblings:
-                            if sibling.name == workspace.name or not TEMP_NAME.fullmatch(sibling.name):
-                                continue
-                            try:
-                                info = sibling.stat(follow_symlinks=False)
-                                if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
-                                    os.rmdir(sibling.path)
-                            except OSError:
-                                pass  # Includes non-empty and concurrently removed directories.
-                except OSError:
-                    pass  # Sweeping is optional on write-only scratch mounts.
-                return workspace
-            finally:
-                if staging.exists():
-                    shutil.rmtree(staging)
-        except OSError as error:
-            failures.append(f"{parent}: {error.strerror}")
-    raise WorkspaceError(503, socket.gethostname() + " 無可用案件暫存目錄：" + "；".join(failures))
+                with os.scandir(parent) as siblings:
+                    for sibling in siblings:
+                        if sibling.name == workspace.name or not TEMP_NAME.fullmatch(sibling.name):
+                            continue
+                        try:
+                            info = sibling.stat(follow_symlinks=False)
+                            if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid():
+                                os.rmdir(sibling.path)
+                        except OSError:
+                            pass  # Includes non-empty and concurrently removed directories.
+            except OSError:
+                pass  # Sweeping is optional on write-only scratch mounts.
+            return workspace
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
+    except OSError as error:
+        raise WorkspaceError(503, f"{socket.gethostname()} 無法在 workspace_root 建立案件目錄：{parent} ({error.strerror})") from error
 
 
 @contextmanager
-def case_workspace(folder):
-    workspace = allocate_workspace()
-    with workspace_handle(workspace) as handle:
+def case_workspace(workspace_root):
+    workspace = allocate_workspace(workspace_root)
+    with workspace_handle(workspace, workspace_root) as handle:
         try:
             yield workspace, handle
         except Exception:
@@ -283,12 +287,14 @@ def inspect_program(raw):
         raise WorkspaceError(400, f"服務無法確認程式檔案，請檢查路徑與存取權限：{raw}") from None
 
 
-def write_image(workspace, message_id, image):
+def write_image(workspace, message_id, image, workspace_root=None):
     header, encoded = image.split(",", 1)
     extension = {"data:image/png;base64": "png", "data:image/jpeg;base64": "jpg"}[header]
     workspace = Path(workspace)
-    with workspace_handle(workspace) as handle:
-        shared = temp_workspace(workspace) or is_case_workspace(workspace)
+    if workspace_root is not None and not temp_workspace(workspace, workspace_root):
+        raise WorkspaceError(403, "附件目錄不屬於此站點。")
+    with workspace_handle(workspace, workspace_root) as handle:
+        shared = temp_workspace(workspace, workspace_root) or is_case_workspace(workspace)
         gid = handle.stat().st_gid
         if is_case_workspace(workspace):
             # Cases created before group sharing may still have 0700 ancestors.
@@ -321,8 +327,8 @@ def write_image(workspace, message_id, image):
 
 
 @contextmanager
-def prepare(folder, state, base, mapping, filename, token):
-    with case_workspace(Path(folder)) as (workspace, handle):
+def prepare(workspace_root, state, base, mapping, filename, token):
+    with case_workspace(workspace_root) as (workspace, handle):
         revision, source = ("", "")
         if mapping[0]:
             revision, source = source_context(state, base, mapping, filename, handle, token=token)
@@ -330,13 +336,14 @@ def prepare(folder, state, base, mapping, filename, token):
         yield dict(workspace=str(workspace), revision=revision, source=source)
 
 
-def prepare_turn(workspace, state, base, mapping, filename, token, revision, image_ids):
+def prepare_turn(workspace, state, base, mapping, filename, token, revision, image_ids, workspace_root):
+    root = checked_root(workspace_root)
     path = Path(workspace)
-    if (not (temp_workspace(path) or is_case_workspace(path)) or not path.is_dir()
-            or (temp_workspace(path) and not any(path.iterdir()))):
-        path = allocate_workspace()
+    rebuild = not temp_workspace(path, root) or not path.is_dir() or not any(path.iterdir())
+    if rebuild:
+        path = allocate_workspace(root)
     result = dict(workspace=str(path), revision="", source="", missing_images=[])
-    with workspace_handle(path) as handle:
+    with workspace_handle(path, root) as handle:
         if mapping[0]:
             # Clone privately before replacing source; never fetch with credentials
             # from a checkout whose local git configuration an agent could change.
@@ -357,6 +364,8 @@ def prepare_turn(workspace, state, base, mapping, filename, token, revision, ima
                             old.rename(checkout)
                         raise
                 result.update(revision=rev, source=source)
+        if rebuild:
+            group_mode(handle, handle.stat().st_gid, 0o770)
         for mid in image_ids:
             if not any((handle / "attachments" / ("message-%d.%s" % (mid, ext))).is_file()
                        for ext in ("png", "jpg")):
@@ -413,9 +422,10 @@ def workspace_operation(operation, args):
         return inspect_program(args["path"])
     if operation == "discard":
         workspace = Path(args["workspace"])
-        if not (temp_workspace(workspace) or is_case_workspace(workspace)):
+        root = checked_root(args["workspace_root"])
+        if not temp_workspace(workspace, root):
             raise WorkspaceError(400, "案件目錄不正確。")
-        with directory_handle(workspace.parent) as parent, workspace_handle(workspace) as handle:
+        with directory_handle(workspace.parent) as parent, workspace_handle(workspace, root) as handle:
             child = parent / workspace.name
             if child.samefile(handle):
                 shutil.rmtree(child)

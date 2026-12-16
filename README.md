@@ -65,7 +65,7 @@ make run
 預設從啟動時的工作目錄讀取 `config.yml`。其他位置可用 `make run CONFIG=/path/to/config.yml`，或 `backend/dist/case-investigator --config /path/to/config.yml`。修改設定後重新啟動服務。指定檔案時，所有服務設定都取自該檔。既有部署在未指定檔案且工作目錄沒有 `config.yml` 時，仍可使用舊版環境變數。
 
 - **服務監聽埠** `server.port` 必填，請指定 1 到 65535 的整數。使用舊版環境變數啟動時須設定 `PORT`。若指定埠已被占用，服務會停止啟動。經 Traefik 登入時，Gitea 回呼網址由公開入口與子路徑決定。
-- **程式執行位置**須可讀取、可進入。測試與附件使用執行站點的暫存磁碟。
+- **程式執行位置**須可讀取、可進入。測試與附件使用執行站點設定的共享工作區。
 - **內部身分**依部署設定的 `access_policy.account_email_domains` 與 `excluded_account_prefixes` 判定。完整比對 Gitea email 網域，先排除 email 帳號部分以指定字串開頭者，兩者都忽略大小寫。例如網域設為 `example.invalid`、前綴設為 `demo_` 時，`alice@example.invalid` 可登入，`DEMO_alice@example.invalid` 和 `alice@sub.example.invalid` 都會被拒絕。前綴針對 email 的 @ 左側。只有通過內部身分判定後才繼承 Gitea admin。
 - **Session 簽章**保護瀏覽器中本服務的登入 cookie。登入有效期為 12 小時，瀏覽器每次向查案服務發出請求都會續期。首次啟動會在 `server.state_dir` 下的 `cases.sqlite` 自動建立隨機金鑰，後續重啟沿用。此目錄及備份限服務帳號存取。既有部署若要繼續使用原金鑰，可將舊 `SESSION_SECRET` 放入選用欄位 `server.session_secret`。更新前簽發的 cookie 沒有 email 欄位，需重新登入一次；日後更新內部帳號規則並重啟，既有 session 在下次 API 請求也會套用新規則。
 - **Gitea repository 搜尋**使用部署設定的 `gitea.token` 個人存取權杖，列出該 token 可讀取的公開與私有 repository。未設定時，使用目前登入管理員的 Gitea OAuth token；更新後既有管理員需重新登入以授權 `read:repository`。Git 抓取及更新原始碼仍使用 `gitea.token` 或服務帳號既有的 Git 認證。
@@ -94,7 +94,7 @@ Gitea 管理員可從查案工作區的「設定」開啟 `<server.prefix>/setti
 ## 查案資料與執行方式
 
 1. 管理員在「Program Catalog」須填寫程式名稱與含檔名的絕對路徑（後端確認檔案存在後才儲存），可搜尋 Gitea repository。選取 repository 時須指定 main 或 master，並可填入口檔。未指定 repository 時，直接依 run root 的內容查案。Repository 搜尋使用已設定的 Gitea token，未設定時查詢公開清單。同步使用服務帳號預設的 Git credential helper。
-2. 在案件站點依序嘗試 /tmp、/tmp1 至 /tmp6，選擇至少有 1 GiB 可用空間且能建立目錄的位置。SSH 站點在遠端執行選址，SSH target 與 OpenCode 工具須能看到同一份暫存目錄。每案使用獨立的 case-investigator- 加 32 位十六進位識別碼目錄。新建時以 rmdir 回收該位置同格式、服務帳號擁有且為空的舊目錄。案件工作區由站點七天政策清理，續問時可重建，歷次圖片依 SQLite 還原。
+2. 在案件站點的 `workspace_root` 建立工作區，建立前至少須有 1 GiB 可用空間。SSH 站點在遠端執行檢查與建立。每案使用獨立的 case-investigator- 加 32 位十六進位識別碼目錄。新建時以 rmdir 回收該位置同格式、服務帳號擁有且為空的舊目錄。工作區的保留期限由共享儲存的清理政策決定，請另行確認。續問時若目錄已清空、消失或不在目前設定的根目錄下，會重建工作區並從 SQLite 還原歷次圖片。原目錄的測試產物不會搬移。
    設定 repository 時，各提問以指定 main/master 分支準備 source/。cases.revision 保存建案版本，messages.source_revision 保存該提問提供給 Agent 的版本，自動 continue 共用。
 3. 案件擷取執行位置第一層最多六個 log、err、out 檔，各取末尾 6000 bytes。程式入口最多擷取前 32000 bytes。OpenCode 可以從 run root 檢閱執行資料，也可以依案件提供的原始碼路徑讀取完整 checkout。
 4. 每案有獨立 OpenCode session。首次查案、使用者追問和管理員接手時，後端都指定 `investigate-web` agent。部署時須讓 OpenCode 從使用者提供的 run root 也能載入這個 agent。管理員可在程式索引選填 OpenCode Skills。新案件會將索引中的程式路徑傳給 agent，並允許 `read`、`glob`、`grep` 存取程式所在目錄及子目錄。管理員儲存索引時，也會記錄 symlink 解析後的程式目錄。若舊索引的 symlink 指向另一個目錄，或部署目標更換目錄，請重新儲存索引並開新案。另依所選 Skill 授權其名稱與附檔目錄。Skill 名稱沿用開案時的設定，Shell 查案指令依下方規則授權。部署時使用專用且受限的 OpenCode 作業系統帳號，限制可讀取的部署資料範圍。升級前建立的 session 仍使用原快照目錄；要調查 run root 請重新開案。模型和 provider 憑證由 OpenCode 自己管理。每個有圖片的回合會先把原圖寫入該案子目錄下的 `attachments/message-<訊息編號>.png` 或 `.jpg`，再傳送文字路徑請 agent 用 `read` 開啟。聊天室預覽沿用 SQLite 中的附件。圖片辨識仍取決於工具與模型的影像能力。
@@ -147,6 +147,8 @@ FROM per_question GROUP BY user_id;
 
 1. 遠端主機只需啟動 OpenCode。網站主機透過 SSH 使用遠端的 `python3` 和標準函式庫處理檔案，操作結束後程序即退出。遠端的 SSH 帳號應與 OpenCode 使用相同 UID，以便存取案件目錄。有設定 Gitea repository 的案件還需要遠端可執行 Git。
 2. 在網站主機的 `config.yml` 以 `opencode.local_site` 設定本機顯示名稱（省略時為 `local`）。在 `opencode.ssh_sites` 下為每個遠端建立一個固定代號，如 `remote`。可用該項的 `name` 指定顯示名稱，省略時使用代號。各站顯示名稱須唯一。依範例填入 OpenCode URL 和 SSH 目的地。遠端需要 SSH 密碼時設定 `ssh_password`，留空時沿用 SSH key 或 agent。該站的 `username`、`password` 用於 OpenCode HTTP API。含密碼的設定檔請限服務帳號讀取。
+
+   本機必須設定 `opencode.workspace_root`，各遠端分別設定 `opencode.ssh_sites.<代號>.workspace_root`。請預先在共享磁碟建立專用的實體目錄，填入絕對路徑，避免使用 symlink。建議由服務帳號擁有並設為 0750，群組或其他人可寫時須設 sticky bit。網站主機（遠端站點則為 SSH 目標）與對應的 OpenCode 主機必須以相同絕對路徑看到同一份檔案，請在兩端實測讀寫。缺少設定或路徑不可用時該站點無法查案，不會改用本機暫存目錄或其他站點設定。
    - 若遠端的非互動式 SSH 環境找不到 `python3`，在該站設定 `python: "/usr/local/python/3.9.10/bin/python3.9"`，換成遠端主機上實際可執行的絕對路徑。省略時沿用 `python3`。
    - 預設 `host_key_checking: strict`，使用網站服務帳號原有的 OpenSSH 信任設定，主機金鑰須事先登錄。
    - 設為 `host_key_checking: accept-new` 可在首次連線時信任並保存主機金鑰。預設檔案為網站主機的 `<server.state_dir>/ssh_known_hosts`。兩種模式都會拒絕已變更的金鑰，都可用 `known_hosts` 指定檔案。相對路徑以 `config.yml` 所在目錄為準。

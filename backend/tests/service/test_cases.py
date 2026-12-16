@@ -6,12 +6,12 @@ from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
-from investigator.workspace.evidence import allocate_workspace, prepare, write_image
+from investigator.workspace.evidence import WorkspaceError, allocate_workspace, prepare, write_image
 from .fixture import ServiceFixture
 
 
 class CasesTests(ServiceFixture):
-    def test_temp_selection_and_empty_cleanup(self):
+    def test_workspace_root_capacity_and_empty_cleanup(self):
         small, missing, chosen = [self.root / name for name in ("small", "missing", "chosen")]
         small.mkdir()
         chosen.mkdir()
@@ -23,11 +23,14 @@ class CasesTests(ServiceFixture):
             directory.mkdir()
         (nonempty / ".hidden").touch()
         link.symlink_to(unrelated)
-        with patch("investigator.workspace.evidence.TEMP_ROOTS", (small, missing, chosen)), patch(
+        with patch(
                 "investigator.workspace.evidence.shutil.disk_usage",
                 side_effect=lambda path: SimpleNamespace(free=1024**3 - int(path == small))):
-            result = allocate_workspace()
-            second = allocate_workspace()
+            for invalid in (small, missing, link):
+                with self.assertRaises(WorkspaceError):
+                    allocate_workspace(invalid)
+            result = allocate_workspace(chosen)
+            second = allocate_workspace(chosen)
         self.assertEqual(result.parent, chosen)
         self.assertNotEqual(second, result)
         self.assertTrue(result.is_dir())
@@ -216,6 +219,18 @@ class CasesTests(ServiceFixture):
             self.assertTrue(list((Path(workspace)/"attachments").glob("*.png")))
             revisions = db.execute("SELECT source_revision FROM messages WHERE author!='@agent' ORDER BY id").fetchall()
             self.assertEqual(revisions, [(first,), (second,)])
+            new_root = self.root / "new-share"
+            new_root.mkdir()
+            self.client = create_app(dict(self.env, GITEA_BASE=str(repo.parents[1]),
+                                          WORKSPACE_ROOT=str(new_root))).test_client()
+            self.user(admin=True)
+            remote.side_effect = [{"parts":[{"type":"text","text":"ok"}]}, {"title":"title"}]
+            self.assertEqual(self.api("POST", url, data=dict(text="after move")).status_code, 204)
+            moved, sid = db.execute("SELECT workspace, sid FROM cases").fetchone()
+            self.assertEqual((Path(moved).parent, sid), (new_root, "ses_long"))
+            self.assertTrue(Path(workspace).is_dir())
+            self.assertTrue(list((Path(moved)/"attachments").glob("*.png")))
+            self.assertEqual((Path(moved)/"source/demo.py").read_text(), "second")
 
     def test_clone_pins_each_case_revision(self):
         repo = self.root/"repos"/"samples"/"demo.git"
@@ -236,7 +251,7 @@ class CasesTests(ServiceFixture):
             (repo/"helper.py").write_text(value)
             git("add","helper.py")
             git("-c","user.name=Test","-c","user.email=test@invalid","commit","-m","Add helper")
-            with prepare(self.run, self.root, str(self.root/"repos"),
+            with prepare(self.env["WORKSPACE_ROOT"], self.root, str(self.root/"repos"),
                          ("samples/demo","main",""), "demo", None) as prepared:
                 snap = Path(prepared["workspace"])
                 rev, text = prepared["revision"], prepared["source"]

@@ -88,7 +88,7 @@ class SitesTests(ServiceFixture):
     @patch("investigator.workspace.site_workspace.subprocess.run")
     def test_create_case_access_log_identifies_503_stage(self, run):
         self.mapping()
-        env = dict(self.env, SSH_SITES={"remote-lab": dict(target="service@site-b", url="http://site-b.invalid")})
+        env = dict(self.env, SSH_SITES={"remote-lab": dict(target="service@site-b", url="http://site-b.invalid", workspace_root="/shared/remote")})
         self.client = create_app(env).test_client()
         self.user()
         inspect = subprocess.CompletedProcess([], 0, stdout=b'{"result":{"folder":"/private","logs":""}}')
@@ -120,7 +120,9 @@ class SitesTests(ServiceFixture):
             self.assertIn("-oBatchMode=yes", command)
             return run_command(shlex.split(command[-1]), cwd=self.root, **kwargs)
 
-        env = dict(self.env, SSH_SITES={"remote-lab": dict(name="Research Lab", target="service@site-b",
+        remote_root = self.root / "remote-share"
+        remote_root.mkdir()
+        env = dict(self.env, SSH_SITES={"remote-lab": dict(name="Research Lab", workspace_root=str(remote_root), target="service@site-b",
                                                      python=str(interpreter),
                                                      url="http://site-b.invalid:4096")})
         self.client = create_app(env).test_client()
@@ -157,7 +159,7 @@ class SitesTests(ServiceFixture):
             parts = payload["parts"]
             self.assertIn("site-b evidence", parts[0]["text"])
             attachment = Path(parts[1]["text"].splitlines()[-1])
-            self.assertIn(attachment.parents[2], tuple(Path("/tmp" + s) for s in ("", "1","2","3","4","5","6")))
+            self.assertEqual(attachment.parents[2], remote_root)
             self.assertTrue(attachment.is_file())
             self.assertEqual(attachment.stat().st_mode & 0o777, 0o660)
             self.assertEqual(attachment.stat().st_gid, self.run.stat().st_gid)

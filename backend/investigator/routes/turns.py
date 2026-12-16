@@ -13,7 +13,7 @@ from ..investigations.history import read_history, record_history, session_title
 from ..investigations.runner import investigate, save_reply
 from ..runtime import runtime
 from ..workspace.evidence import prepare_turn, write_image
-from ..workspace.site_workspace import ssh_call
+from ..workspace.site_workspace import ssh_call, workspace_root
 from ..investigations.turn_registry import turns
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,8 @@ def turn_workspace(row, message):
     image_ids = [r[0] for r in db().execute(
         "SELECT id FROM messages WHERE cid=? AND image IS NOT NULL AND id<?", (row["id"], message["id"]))]
     program_path = row["evidence"].partition("\n實際程式路徑：")[2].split("\n", 1)[0]
-    args = dict(workspace=row["workspace"], base=service.base,
+    root = workspace_root(site)
+    args = dict(workspace_root=root, workspace=row["workspace"], base=service.base,
                 mapping=[repo, branch, entry], filename=Path(program_path).name or row["program"], token=service.repository_token,
                 revision=message["source_revision"], image_ids=image_ids)
     prepared = (ssh_call(site, "turn_workspace", **args) if "target" in site
@@ -106,7 +107,7 @@ def turn_workspace(row, message):
             db().execute("UPDATE messages SET source_revision=? WHERE id=?", (current["revision"], message["id"]))
     for mid in prepared["missing_images"]:
         image = db().execute("SELECT image FROM messages WHERE id=?", (mid,)).fetchone()[0]
-        args = dict(workspace=path, message_id=mid, image=image)
+        args = dict(workspace_root=root, workspace=path, message_id=mid, image=image)
         if "target" in site:
             ssh_call(site, "image", **args)
         else:

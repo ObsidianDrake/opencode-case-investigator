@@ -56,7 +56,7 @@ def cases():
     permissions = case_permissions(json.loads(mapping["skills"]), folder, site)
     filename = Path(program_path).name if program_path else program
     g.case_stage = "prepare"
-    with prepare_on_site(config, folder, service.state, service.base, mapping[:3], filename, service.repository_token) as prepared:
+    with prepare_on_site(config, service.state, service.base, mapping[:3], filename, service.repository_token) as prepared:
         workspace, revision = Path(prepared["workspace"]), prepared["revision"]
         evidence = "本案程式：" + program + "\n執行目錄：" + str(folder)
         if program_path:

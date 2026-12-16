@@ -16,7 +16,7 @@ from .model_settings import current_model
 from .policy import CONTINUE_PROMPT, SYSTEM
 from ..runtime import runtime
 from ..workspace.evidence import WorkspaceError, write_image
-from ..workspace.site_workspace import ssh_call
+from ..workspace.site_workspace import ssh_call, workspace_root
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ def build_prompt(row, message, skills, queries, resume):
         parts = [{"type":"text","text":"使用者訊息\n"+message["body"]+"\n調查資料\n"+row["evidence"]}]
         if message["image"]:
             config = runtime().site_config(row["site"])
-            args = dict(workspace=row["workspace"], message_id=message["id"], image=message["image"])
+            args = dict(workspace_root=workspace_root(config), workspace=row["workspace"], message_id=message["id"], image=message["image"])
             path = Path(ssh_call(config, "image", **args) if "target" in config else write_image(**args))
             parts.append({"type": "text", "text": "本回合附有圖片，請使用 read 工具開啟以下圖片檔案，再依據圖片內容回答。若讀取失敗，請說明原因。\n" + str(path)})
             logger.info("Image ready for OpenCode read case=%d file=%s", row["id"], path.name)

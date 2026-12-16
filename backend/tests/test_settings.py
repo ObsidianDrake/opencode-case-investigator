@@ -5,9 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
+from werkzeug.exceptions import ServiceUnavailable
 
 from app import create_app
 from investigator.settings import load_settings
+from investigator.workspace.site_workspace import configured_sites, workspace_root
 
 
 class DeploymentSettingsTests(unittest.TestCase):
@@ -52,6 +54,26 @@ class DeploymentSettingsTests(unittest.TestCase):
                 self.assertEqual(self.login(client, email, "admin").status_code, 403)
         self.assertEqual(self.login(client, "Member@EXAMPLE.INVALID", "demo_login").status_code, 302)
         self.assertTrue(client.get("/case-investigator/api/me").json["admin"])
+
+    def test_workspace_roots_are_independent(self):
+        remote = dict(target="other", url="http://other.invalid")
+        self.config["opencode"].update(workspace_root="/shared/local/", ssh_sites={"backup": remote})
+        for invalid in (None, "", ".", "/", "/shared/../other", "/shared/*"):
+            with self.subTest(root=invalid):
+                if invalid is not None:
+                    remote["workspace_root"] = invalid
+                self.write_config()
+                sites = configured_sites(load_settings(self.path))
+                self.assertEqual(workspace_root(sites[""]), "/shared/local")
+                with self.assertRaisesRegex(ServiceUnavailable, "workspace_root"):
+                    workspace_root(sites["backup"])
+        remote["workspace_root"] = "/shared/remote"
+        del self.config["opencode"]["workspace_root"]
+        self.write_config()
+        sites = configured_sites(load_settings(self.path))
+        self.assertEqual(workspace_root(sites["backup"]), "/shared/remote")
+        with self.assertRaisesRegex(ServiceUnavailable, "workspace_root"):
+            workspace_root(sites[""])
 
     def test_site_names_from_yaml(self):
         self.config["opencode"].update(local_site="主站", ssh_sites={

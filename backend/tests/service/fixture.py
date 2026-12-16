@@ -19,9 +19,6 @@ class ServiceFixture(unittest.TestCase):
         self.root = Path(self.temp.name)
         temp_root = self.root / "tmp"
         temp_root.mkdir()
-        roots = patch("investigator.workspace.evidence.TEMP_ROOTS", (temp_root,))
-        roots.start()
-        self.addCleanup(roots.stop)
         home = patch.dict(os.environ, HOME=str(self.root))
         home.start()
         self.addCleanup(home.stop)
@@ -30,7 +27,7 @@ class ServiceFixture(unittest.TestCase):
         self.run = self.root / "shared" / "batch-run"
         self.run.mkdir(parents=True)
         self.run.chmod(0o770)
-        env = dict(CASE_STATE=str(self.root/"state"), CASE_PREFIX=self.prefix,
+        env = dict(WORKSPACE_ROOT=str(temp_root), CASE_STATE=str(self.root/"state"), CASE_PREFIX=self.prefix,
                    GITEA_BASE="gitea", PUBLIC_ORIGIN="public", GITEA_CLIENT_ID="id",
                    GITEA_CLIENT_SECRET="test", INTERNAL_DOMAINS="internal.invalid",
                    SESSION_SECRET="test-only", LOCAL_SITE="main-lab", OPENCODE_BASE="agent")

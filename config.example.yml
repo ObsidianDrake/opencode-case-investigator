@@ -28,6 +28,8 @@ access_policy:
 
 opencode:
   local_site: "local"             # 報案頁顯示的本機名稱，可自行修改
+  # 必填，請先建立目錄，網站主機與本站 OpenCode 須以相同路徑掛載同一份資料
+  workspace_root: "/shared/local/case-investigator"
   url: "http://127.0.0.1:4096"   # OpenCode Server
   # model: "provider/model-id"     # 選填；model ID 本身可含斜線
   # username: "opencode"          # 啟用 Basic Auth 時填入
@@ -36,6 +38,7 @@ opencode:
   # ssh_sites:
   #   remote:                    # 固定代號，供既有案件與程式索引定位站點
   #     name: "remote"            # 顯示名稱，省略時使用上方代號
+  #     workspace_root: "/shared/remote/case-investigator"  # 必填，SSH 目標與遠端 OpenCode 共用
   #     url: "http://remote.example.invalid:4096"
   #     target: "investigator@remote.example.invalid"  # 可用 ~/.ssh/config 別名
   #     python: "/usr/local/python/3.9.10/bin/python3.9"  # 遠端主機上的直譯器絕對路徑，省略時使用 python3

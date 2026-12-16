@@ -48,7 +48,8 @@ REMOTE_COMMAND = ("{python} -I -S -B -c 'import json, sys; stream = sys.stdin.bu
 
 
 def configured_sites(env, local_key=""):
-    sites = {local_key: {"url": env["OPENCODE_BASE"], "name": env.get("LOCAL_SITE", "local")}}
+    sites = {local_key: {"url": env["OPENCODE_BASE"], "name": env.get("LOCAL_SITE", "local"),
+                         "workspace_root": env.get("WORKSPACE_ROOT")}}
     extra = env.get("SSH_SITES", {})
     if not isinstance(extra, dict):
         raise ValueError("opencode.ssh_sites must be a mapping")
@@ -170,9 +171,18 @@ def ssh_call(site, operation, **args):
     raise failure
 
 
+def workspace_root(site):
+    root = site.get("workspace_root")
+    if (not isinstance(root, str) or not root.isprintable() or not root.startswith("/")
+            or root.startswith("//") or Path(root) == Path("/") or ".." in Path(root).parts
+            or any(c in root for c in "*?[]")):
+        raise ServiceUnavailable(f"請為站點 {site['name']} 設定有效的 workspace_root 絕對路徑。")
+    return str(Path(root))
+
+
 @contextmanager
-def prepare_on_site(site, folder, state, base, mapping, filename, token):
-    args = dict(folder=str(folder), base=base, mapping=list(mapping), filename=filename, token=token)
+def prepare_on_site(site, state, base, mapping, filename, token):
+    args = dict(workspace_root=workspace_root(site), base=base, mapping=list(mapping), filename=filename, token=token)
     if "target" not in site:
         with prepare(state=state, **args) as result:
             yield result
@@ -182,7 +192,7 @@ def prepare_on_site(site, folder, state, base, mapping, filename, token):
         yield result
     except Exception:
         try:
-            ssh_call(site, "discard", workspace=result["workspace"])
+            ssh_call(site, "discard", workspace_root=args["workspace_root"], workspace=result["workspace"])
         except HTTPException:
             logging.getLogger(__name__).exception("Remote workspace cleanup failed")
         raise
