@@ -1,34 +1,49 @@
+import ImageGallery from '../shared/ImageGallery';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import api from '../api';
 import Hero from '../shared/Hero';
 import Markdown, { LinkedText } from '../shared/Markdown';
 import PanelToggle from '../shared/PanelToggle';
+import CaseFeedback from './CaseFeedback';
 import MessageForm from './MessageForm';
 import QuoteSelection from './QuoteSelection';
 import { caseTitle, caseSubtitle } from './caseTitles';
 
-const feedbackLabels = { resolved: '已解決', partial: '部分有幫助', unresolved: '未解決' };
+
 // Clockwise phase of each cell in the 3×3 Lattice Loader orbit.
 const orbitPhases = [0, 1, 2, 7, null, 3, 6, 5, 4];
 
-function CaseFeedback({ value, busy, saving, onSave }) {
-  return <fieldset className="case-feedback" disabled={busy} aria-busy={saving}>
-    <legend>案件回饋</legend>
-    {Object.entries(feedbackLabels).map(([outcome, label]) =>
-      <button key={outcome} type="button" aria-pressed={value === outcome} aria-disabled={saving || undefined}
-        onClick={() => !saving && onSave(value === outcome ? null : outcome)}>{label}</button>)}
-  </fieldset>;
+const messageTime = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+});
+
+function MessageTime({ timestamp }) {
+  if (timestamp == null) return null;
+  const date = new Date(timestamp * 1000);
+  return <time dateTime={date.toISOString()} title="台北時間">{messageTime.format(date)}</time>;
 }
 
-function ThinkingText({ text, live, children }) {
+function MessageImages({ message }) {
+  const images = message.images || (message.image ? [message.image] : []);
+  if (!images.length) return null;
+  return <div className="message-images">
+    <ImageGallery images={images} renderItem={(thumbnail, index) => <figure key={index}>
+      {thumbnail}
+      {images.length > 1 && <figcaption>第 {index + 1} 張</figcaption>}
+    </figure>} />
+  </div>;
+}
+
+function ThinkingText({ text, live, timestamp, children }) {
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
   const hasText = Boolean(text?.trim());
-  if (!live && !hasText) return null;
+  if (!live && !hasText && timestamp == null) return null;
   return <div className="thinking-text">
     <div className="thinking-actions">
-      <button type="button" className="thinking-toggle" disabled={!hasText}
+      {(live || hasText) && <button type="button" className="thinking-toggle" disabled={!hasText}
         aria-expanded={expanded && hasText} aria-controls={hasText ? contentId : undefined}
         onClick={() => setExpanded(open => !open)}>
         {live ? <>
@@ -45,7 +60,8 @@ function ThinkingText({ text, live, children }) {
           查看思考過程
         </>}
         {hasText && <span className="thinking-chevron" aria-hidden="true" />}
-      </button>
+      </button>}
+      <MessageTime timestamp={timestamp} />
       {children}
     </div>
     {hasText && <div className="thinking-full" id={contentId} hidden={!expanded}>
@@ -54,7 +70,7 @@ function ThinkingText({ text, live, children }) {
   </div>;
 }
 
-export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, pendingFeedback, saveFeedback, retry, reply, refresh, onError }) {
+export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, pendingFeedback, saveFeedback, onFeedbackChange, retry, reply, refresh, onError }) {
   const [heroOpen, setHeroOpen] = useState(true);
   const lastMessage = thread.messages.at(-1);
   const pending = lastMessage?.author !== '@agent';
@@ -128,6 +144,7 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
   const stopping = Boolean(activity && (stopRequest === activity || currentSnapshot?.stopping));
   useEffect(() => {
     const watchThinking = thinking || Boolean(thread.active_turn);
+    let lastFeedback = thread.feedback;
     let live = true;
     let timer;
     async function poll() {
@@ -135,6 +152,10 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
         const result = await api('cases/' + thread.id + '/activity' + (watchThinking ? '?reasoning=1' : ''));
         if (!live) return;
         setSnapshot(result);
+        if (!thread.can_rate && result.feedback !== lastFeedback) {
+          lastFeedback = result.feedback;
+          onFeedbackChange(result.feedback);
+        }
         if (result.token_usage) setReportedUsage({ source: thread.token_usage, value: result.token_usage });
         setHistoryAvailable(result.history_available !== false);
         if (result.turn_id !== thread.active_turn || result.last_message_id !== lastMessage?.id) {
@@ -161,33 +182,40 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
   }
   const messages = outgoing && thread.messages.at(-1)?.id === outgoing.after
     ? [...thread.messages, outgoing] : thread.messages;
+  const canRate = thread.can_rate && !pending && !running;
+  const feedback = !thread.can_rate && snapshot?.feedback !== undefined ? snapshot.feedback : thread.feedback;
   const showLiveReply = running && messages.at(-1)?.author !== '@agent';
   const transcript = showLiveReply ? [...messages, { author: '@agent', live: true, reasoning: currentSnapshot?.reasoning }] : messages;
   return <section id="thread">
     <div className="thread-heading">
-      <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
       {heroOpen ? <Hero label="案件對話" title={caseTitle(thread)}>
-      {caseSubtitle(thread) && <p id="subtitle">{caseSubtitle(thread)}</p>}
-      <p id="meta">建立者：{thread.author || '未記錄'} · 本案總用量：{usage?.total == null ? '尚無用量紀錄' :
-        usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
-    </Hero> : <h1 className="compact-title">{caseSubtitle(thread) || caseTitle(thread)}</h1>}
+        {caseSubtitle(thread) && <p id="subtitle">{caseSubtitle(thread)}</p>}
+        <p id="meta">建立者：{thread.author || '未記錄'} · 本案總用量：{usage?.total == null ? '尚無用量紀錄' :
+          usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
+      </Hero> : <h1 className="compact-title" title={caseSubtitle(thread) || caseTitle(thread)}>{caseSubtitle(thread) || caseTitle(thread)}</h1>}
+      <CaseFeedback compact={!heroOpen} value={pendingFeedback === undefined ? feedback : pendingFeedback}
+        saving={pendingFeedback !== undefined} busy={busy} onSave={canRate ? saveFeedback : undefined} />
+      <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
     </div>
     <div className="conversation">
     <div id="messages" ref={log} role="log" aria-label="案件對話紀錄">{transcript.map((m, index) => {
       // A pending assistant row keeps its disclosure state when the saved reply arrives in the same slot.
       if (m.author === '@agent') return <div key={'reply-' + index} className="message agent" role="group" aria-label="助理回覆">
-        <ThinkingText text={m.reasoning} live={m.live}>
+        <ThinkingText text={m.reasoning} live={m.live} timestamp={m.created_at}>
           {m.live && thread.can_reply && <button type="button" className="stop-turn" disabled={!activity || stopping || currentSnapshot?.finished}
             onClick={stop}>{stopping ? '正在終止…' : currentSnapshot?.finished ? '正在儲存回覆…' : '終止查案'}</button>}
         </ThinkingText>
         {m.live && !historyAvailable && <small role="status">暫時無法更新思考過程，正在重試…</small>}
         {m.body && <div className="message-body"><Markdown text={m.body} /></div>}
-        {m.image && <img src={m.image} alt="案件附件" />}
+        <MessageImages message={m} />
       </div>;
       return <div key={m.id} className="message human">
-        <strong>{m.author}</strong>
+        <div className="message-author">
+          <MessageTime timestamp={m.created_at} />
+          <strong>{m.author}</strong>
+        </div>
         {m.body && <p className="message-body"><LinkedText text={m.body} /></p>}
-        {m.image && <img src={m.image} alt="案件附件" />}
+        <MessageImages message={m} />
       </div>;
     })}</div>
     {thread.can_reply && !pending && !running && !busy && <QuoteSelection log={log} onAdd={appendQuote} />}
@@ -205,9 +233,6 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
       {pending && beam === null
       ? !running && <button id="retry" disabled={busy} onClick={retry}>重新取得回覆</button>
       : <MessageForm draftKey={draftKey} draftRef={replyDraft} busy={busy || running || pending} beam={beam} onSend={sendReply} onError={onError} />}
-      {thread.can_rate && !pending && !running &&
-        <CaseFeedback value={pendingFeedback === undefined ? thread.feedback : pendingFeedback}
-          saving={pendingFeedback !== undefined} busy={busy} onSave={saveFeedback} />}
       </div>
     </aside>}
   </section>;

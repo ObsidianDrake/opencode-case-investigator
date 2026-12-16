@@ -11,6 +11,58 @@ from .fixture import ServiceFixture
 
 
 class CasesTests(ServiceFixture):
+    @patch("investigator.upstream.remote")
+    def test_ordered_images_retry_restore_and_followup(self, remote):
+        self.user(admin=True)
+        self.api("POST", "programs", json=dict(name="demo", program_path=str(self.program_file)))
+        png = b"\x89PNG\r\n\x1a\nfirst"
+        jpg = b"\xff\xd8\xffsecond"
+
+        def uploads(*data):
+            return [(io.BytesIO(raw), "same.png") for raw in data]
+
+        form = dict(program="demo", folder=str(self.run), text="比較第一張圖片與第二張圖片")
+        invalid = self.api("POST", "cases", data=dict(form, image=uploads(png, b"bad")))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("第 2 張", invalid.json["error"])
+        remote.assert_not_called()
+        answer = {"parts": [{"type": "text", "text": "ok"}]}
+        remote.side_effect = [{"id": "ses_order"}, None, answer, {"title": "order"}, answer, [], True]
+        created = self.api("POST", "cases", data=dict(form, image=uploads(png, jpg)))
+        self.assertEqual(created.status_code, 201)
+        path = "cases/%d" % created.json["id"]
+        question = created.json["messages"][0]
+        self.assertEqual([img.split(";")[0] for img in question["images"]], ["data:image/png", "data:image/jpeg"])
+        self.assertEqual(self.api("POST", path + "/turn").status_code, 503)
+        self.assertEqual(self.api("POST", path + "/turn").status_code, 204)
+
+        def files(call, mid, extensions):
+            parts = call.args[2]["parts"][1:]
+            self.assertEqual(len(parts), len(extensions))
+            paths = []
+            for index, (part, ext) in enumerate(zip(parts, extensions), 1):
+                instruction, filename = part["text"].splitlines()
+                self.assertIn(f"第 {index} 張", instruction)
+                self.assertIn("read", instruction)
+                self.assertEqual(Path(filename).name, f"message-{mid}-{index:03d}.{ext}")
+                paths.append(Path(filename))
+            return paths
+
+        first = files(remote.call_args_list[1], question["id"], ["png", "jpg"])
+        self.assertEqual(first, files(remote.call_args_list[2], question["id"], ["png", "jpg"]))
+        self.assertEqual([p.read_bytes() for p in first], [png, jpg])
+        first[1].unlink()
+        followup = dict(text="再比較一次", image=uploads(jpg, png))
+        self.assertEqual(self.api("POST", path + "/turn", data=followup).status_code, 204)
+        messages = self.api("GET", path).json["messages"]
+        self.assertEqual(messages[0], question)
+        self.assertEqual(messages[2]["images"], question["images"][::-1])
+        second = files(remote.call_args_list[4], messages[2]["id"], ["jpg", "png"])
+        self.assertEqual([p.read_bytes() for p in first + second], [png, jpg, jpg, png])
+        self.assertEqual(self.api("DELETE", path).status_code, 204)
+        with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM message_images").fetchone()[0], 0)
+
     def test_workspace_root_capacity_and_empty_cleanup(self):
         small, missing, chosen = [self.root / name for name in ("small", "missing", "chosen")]
         small.mkdir()
@@ -166,6 +218,7 @@ class CasesTests(ServiceFixture):
         path = "cases/%d" % created["id"]
         def rate(outcome):
             return self.api("PUT", path + "/feedback", json={"outcome": outcome})
+        self.assertTrue(created["can_rate"])
         self.assertIsNone(created["feedback"])
         self.assertEqual(rate("resolved").status_code, 409)
         remote.return_value = {"parts": [{"type": "text", "text": "answer"}]}
@@ -173,14 +226,28 @@ class CasesTests(ServiceFixture):
         self.assertEqual(rate("typo").status_code, 400)
         for outcome in ("partial", "resolved", None, "unresolved"):
             self.assertEqual(rate(outcome).status_code, 200)
+            for admin in (False, True):
+                self.user(2, admin)
+                detail = self.api("GET", path).json
+                self.assertEqual(detail["feedback"], outcome)
+                self.assertEqual(self.api("GET", "cases").json[0]["feedback"], outcome)
+                refreshed = self.api("GET", "session-status?include=cases").json["cases"]
+                self.assertEqual(refreshed[0]["feedback"], outcome)
+                self.assertEqual(self.api("GET", path + "/activity").json["feedback"], outcome)
+                self.assertFalse(detail["can_rate"])
+                self.assertEqual(detail["can_reply"], admin)
+                for attempt in ("resolved", None):
+                    self.assertEqual(rate(attempt).status_code, 403)
+            self.user()
             self.assertEqual(self.api("GET", path).json["feedback"], outcome)
-        for admin in (False, True):
-            self.user(2, admin)
-            self.assertFalse(self.api("GET", path).json["can_rate"])
-            self.assertEqual(rate("resolved").status_code, 403)
-        self.user()
-        self.assertEqual(self.api("POST", path + "/turn", data={"text": "再問"}).status_code, 204)
+        self.user(2, True)
+        self.assertEqual(self.api("POST", path + "/turn", data={"text": "管理員接手"}).status_code, 204)
+        self.assertEqual(rate(None).status_code, 403)
         self.assertEqual(self.api("GET", path).json["feedback"], "unresolved")
+        self.user()
+        self.assertEqual(rate("resolved").status_code, 200)
+        self.assertEqual(self.api("POST", path + "/turn", data={"text": "再問"}).status_code, 204)
+        self.assertEqual(self.api("GET", path).json["feedback"], "resolved")
 
     @patch("investigator.upstream.remote")
     def test_followup_recreates_cleaned_workspace_and_records_new_revision(self, remote):

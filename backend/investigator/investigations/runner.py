@@ -26,11 +26,17 @@ def build_prompt(row, message, skills, queries, resume):
         parts = [{"type": "text", "text": CONTINUE_PROMPT}]
     else:
         parts = [{"type":"text","text":"使用者訊息\n"+message["body"]+"\n調查資料\n"+row["evidence"]}]
+        images = db().execute(
+            "SELECT position, image FROM message_images WHERE message_id=? ORDER BY position", (message["id"],))
         if message["image"]:
+            images = [(0, message["image"])]
+        for position, image in images:
             config = runtime().site_config(row["site"])
-            args = dict(workspace_root=workspace_root(config), workspace=row["workspace"], message_id=message["id"], image=message["image"])
+            args = dict(workspace_root=workspace_root(config), workspace=row["workspace"],
+                        message_id=message["id"], position=position, image=image)
             path = Path(ssh_call(config, "image", **args) if "target" in config else write_image(**args))
-            parts.append({"type": "text", "text": "本回合附有圖片，請使用 read 工具開啟以下圖片檔案，再依據圖片內容回答。若讀取失敗，請說明原因。\n" + str(path)})
+            instruction = f"本次提問的第 {position or 1} 張圖片，請使用 read 工具開啟，依此順序對照使用者所指的圖片。若讀取失敗，請說明原因。"
+            parts.append({"type": "text", "text": instruction + "\n" + str(path)})
             logger.info("Image ready for OpenCode read case=%d file=%s", row["id"], path.name)
     payload = dict(agent="investigate-web", system=SYSTEM, parts=parts)
     payload["system"] += "\n本回合唯一可寫的查案暫存目錄：" + row["workspace"] + "。測試及產物均放在此處，run root 僅供讀取。"
@@ -124,7 +130,8 @@ def send_until_complete(row, question_id, payload, active, resume):
 def save_reply(cid, active, answer):
     with active["lock"], db():
         thinking = "\n\n".join(active["reasoning"].values())
-        db().execute("INSERT INTO messages(cid,author,body,reasoning) VALUES(?,?,?,?)",
+        db().execute("""INSERT INTO messages(cid,author,body,reasoning,answered_at)
+                        VALUES(?,?,?,?,strftime('%s','now'))""",
                      (cid, "@agent", answer, thinking))
 
 

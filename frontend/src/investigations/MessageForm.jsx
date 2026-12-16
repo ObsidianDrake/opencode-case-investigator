@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import ImageGallery from '../shared/ImageGallery';
+import { createContext, useContext, useMemo, useRef, useState } from 'react';
 
 import IntakePicker from './IntakePicker';
 import SquishSwitch from './squish-switch/SquishSwitch';
@@ -49,29 +50,25 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
   const [program, setProgram] = useState(initial.program || '');
   const [site, setSite] = useState(initial.site || '');
   const [invalidField, setInvalidField] = useState('');
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState('');
+  const [attachments, setAttachments] = useState([]);
+  const files = useMemo(() => attachments.map(item => item.file), [attachments]);
+  const nextId = useRef(0);
   const localDraft = useRef(null);
   const textarea = draftRef || localDraft;
 
-  useEffect(() => {
-    if (!file) {
-      setPreview('');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setPreview(reader.result);
-    reader.readAsDataURL(file);
-    return () => reader.abort();
-  }, [file]);
-
-  function select(file) {
-    if (file && !['image/png', 'image/jpeg'].includes(file.type)) {
+  function addImages(files) {
+    if (busy || !files.length) return;
+    if (files.some(file => !['image/png', 'image/jpeg'].includes(file.type))) {
       onError('請選擇 PNG 或 JPEG 圖片。');
       return;
     }
-    setFile(file);
-    setPreview('');
+    const added = files.map(file => ({ id: nextId.current++, file }));
+    setAttachments(current => [...current, ...added]);
+  }
+
+  function removeImage(id) {
+    setAttachments(current => current.filter(item => item.id !== id));
+    textarea.current.focus();
   }
 
   function draftKeyDown(event) {
@@ -104,12 +101,12 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
       form.querySelector('.intake-host [role="radio"][tabindex="0"]').focus();
       return;
     }
-    if (intake && !file && !textarea.current.value.trim()) {
-      onError('請描述遇到的狀況，或附上一張圖片。');
+    if (intake && !attachments.length && !textarea.current.value.trim()) {
+      onError('請描述遇到的狀況，或附上圖片。');
       textarea.current.focus();
       return;
     }
-    if (file) data.set('image', file, file.name || 'capture.png');
+    for (const { file } of attachments) data.append('image', file, file.name || 'capture.png');
     if (await onSend(data)) {
       draft.current = {};
       sessionStorage.removeItem(draftKey);
@@ -119,34 +116,40 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
       setProgram('');
       setSite('');
       setInvalidField('');
-      select(null);
+      setAttachments([]);
     }
   }
 
   const editor = <>
     <div className="draft">
-      <textarea defaultValue={initial.text || ''} readOnly={busy} onInput={e => saveField('text', e.target.value)} ref={textarea} id={intake ? 'description' : undefined} name="text" required={!intake || !file} maxLength={16000}
+      <textarea defaultValue={initial.text || ''} readOnly={busy} onInput={e => saveField('text', e.target.value)} ref={textarea} id={intake ? 'description' : undefined} name="text" required={!intake || !attachments.length} maxLength={16000}
         onKeyDown={draftKeyDown}
         aria-label={intake ? undefined : '補充訊息'}
         placeholder={intake ? '描述你看到的現象，或直接貼上截圖…' : '補充訊息，或直接貼上截圖…'}
         onPaste={event => {
-          const image = Array.from(event.clipboardData.items).find(item => item.type.startsWith('image/'))?.getAsFile();
-          if (image) { event.preventDefault(); select(image); }
+          const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'));
+          if (images.length) { event.preventDefault(); addImages(images); }
         }} />
-      {file && <div className="draft-image">
-        {preview && <img src={preview} alt="待送出的圖片" />}
-        <span>{file.name || '貼上的圖片'}</span>
-        <button type="button" disabled={busy} aria-label="移除圖片" onClick={() => { select(null); textarea.current.focus(); }}>移除</button>
-      </div>}
     </div>
+    {attachments.length > 0 && <div className="draft-images" aria-label="待送出的圖片">
+      <ImageGallery images={files} renderItem={(thumbnail, index) => {
+        const { id, file } = attachments[index];
+        return <div className="draft-image" key={id}>
+          {thumbnail}
+          <span title={file.name}>第 {index + 1} 張</span>
+          <button type="button" className="remove-image" disabled={busy}
+            aria-label={`移除第 ${index + 1} 張圖片`} onClick={() => removeImage(id)}>×</button>
+        </div>;
+      }} />
+    </div>}
     <div className="tools">
       <label className="attach" title={intake ? undefined : '附上圖片'}>
         <svg aria-hidden="true" viewBox="0 0 24 24">
           <path d="m8.5 13.5 6-6a2.1 2.1 0 0 1 3 3L10 18a4 4 0 0 1-5.7-5.7l8.3-8.3a5.5 5.5 0 0 1 7.8 7.8l-8.1 8.1" />
         </svg>
         <span className="filename">附上圖片</span>
-        <input type="file" aria-label="附上圖片" accept="image/png,image/jpeg" disabled={busy} onChange={event => {
-          if (event.target.files.length) select(event.target.files[0]);
+        <input type="file" multiple aria-label="附上圖片" accept="image/png,image/jpeg" disabled={busy} onChange={event => {
+          addImages(Array.from(event.target.files));
           event.target.value = '';
         }} />
       </label>

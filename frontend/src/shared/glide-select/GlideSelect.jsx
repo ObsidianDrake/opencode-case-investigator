@@ -62,6 +62,7 @@ export default function GlideSelect({
   value,
   defaultValue,
   onChange,
+  onReselect,
   placeholder = 'Select…',
   showTags = true,
   accentColor = '#f5f5f5',
@@ -79,6 +80,7 @@ export default function GlideSelect({
   disabled = false,
   ariaLabel = 'Select',
   triggerId,
+  triggerIcon,
   className = ''
 }) {
   const items = options.map(norm);
@@ -171,7 +173,9 @@ export default function GlideSelect({
       close('instant');
       return;
     }
-    if (it.value !== current) {
+    if (it.value === current) {
+      onReselect?.(it);
+    } else {
       if (value === undefined) setInner(it.value);
       onChange?.(it.value, it);
       if (!viaKey && rootRef.current) rootRef.current.dataset.swap = '';
@@ -260,7 +264,7 @@ export default function GlideSelect({
         aria-controls={phase === 'closed' ? undefined : `${id}-list`}
         aria-activedescendant={active !== null ? `${id}-${active}` : undefined}
         aria-label={ariaLabel + (selected >= 0 ? ` · ${textOf(items[selected])}` : '')}
-        title={selected >= 0 ? textOf(items[selected]) : undefined}
+        title={selected >= 0 ? textOf(items[selected]) : ariaLabel}
         disabled={disabled}
         className="glide-select__trigger"
         onClick={e => {
@@ -271,6 +275,7 @@ export default function GlideSelect({
         onKeyDown={onTriggerKey}
       >
         <span className="glide-select__label" key={current} data-empty={selected < 0 ? '' : undefined}>
+          {triggerIcon ?? (selected >= 0 ? items[selected].icon : null)}
           {selected >= 0 ? items[selected].label : placeholder}
         </span>
         <span className="glide-select__chevron" aria-hidden="true">
@@ -298,11 +303,12 @@ export default function GlideSelect({
                 aria-selected={i === selected}
                 data-index={i}
                 className="glide-select__option"
-                title={textOf(it)}
+                title={i === selected && onReselect ? it.reselectTitle : textOf(it)}
                 onPointerEnter={() => { keyboard.current = false; setActive(i); }}
                 onPointerDown={event => event.preventDefault()}
                 onClick={() => pick(i, false)}
               >
+                {it.icon}
                 <span className="glide-select__name">{it.label}</span>
                 {showTags && it.tag ? <span className="glide-select__tag">{it.tag}</span> : null}
                 <span className="glide-select__check" data-on={i === selected ? '' : undefined} aria-hidden="true">

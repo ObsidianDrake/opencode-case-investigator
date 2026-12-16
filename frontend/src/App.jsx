@@ -100,16 +100,16 @@ export default function App() {
     }
   }
 
-  function updateCaseTitle(id, title) {
+  function updateCaseListItem(id, fields) {
     caseListVersion.current++;
-    setCases(list => list.map(c => c.id === id ? { ...c, session_title: title } : c));
+    setCases(list => list.map(c => c.id === id ? { ...c, ...fields } : c));
   }
 
   async function refreshCase(id) {
     const version = selectedCase.current === id ? ++detailVersion.current : null;
     const data = await api('cases/' + id);
     if (selectedCase.current === id && version === detailVersion.current) setThread({ ...data, id });
-    updateCaseTitle(id, data.session_title);
+    updateCaseListItem(id, { session_title: data.session_title, feedback: data.feedback });
     return data;
   }
 
@@ -118,7 +118,7 @@ export default function App() {
     setCaseUrl(item, replace);
     setThread({ ...data, id: item.id });
     setView('thread');
-    updateCaseTitle(item.id, data.session_title);
+    updateCaseListItem(item.id, { session_title: data.session_title, feedback: data.feedback });
   }
 
   async function openCase(item, fromHistory = false) {
@@ -193,9 +193,8 @@ export default function App() {
   async function turn(id, body) {
     if (pendingTurns.current.has(id)) return false;
     pendingTurns.current.add(id);
-    const image = body?.get('image');
     const outgoing = body ? { id: 'outgoing', after: thread.messages.at(-1)?.id,
-      author: user.login, body: body.get('text'), image: image ? URL.createObjectURL(image) : null } : null;
+      author: user.login, body: body.get('text'), images: body.getAll('image') } : null;
     setCases(list => list.map(c => c.id === id ? { ...c, outgoing, running: true, turnError: '' } : c));
     let accepted = false;
     let errorMessage = '';
@@ -217,7 +216,6 @@ export default function App() {
       if (!errorMessage) errorMessage = error.message;
       if (error.status === 401) setUser(null);
     } finally {
-      if (outgoing?.image) URL.revokeObjectURL(outgoing.image);
       pendingTurns.current.delete(id);
       setCases(list => list.map(c => c.id === id ? { ...c, outgoing: null, running: false, turnError: errorMessage } : c));
     }
@@ -230,7 +228,7 @@ export default function App() {
       setReveal(true);
       const { id, sid, program, session_title, can_reply } = created;
       caseListVersion.current++;
-      setCases(list => [{ id, sid, program, session_title, can_manage: can_reply }, ...list]);
+      setCases(list => [{ id, sid, program, session_title, feedback: created.feedback, can_manage: can_reply }, ...list]);
       setCasesOpen(false);
       setCaseUrl(created);
       setThread(created);
@@ -280,6 +278,7 @@ export default function App() {
     try {
       const { feedback } = await api('cases/' + id + '/feedback', { method: 'PUT',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outcome }) });
+      updateCaseListItem(id, { feedback });
       setThread(current => current?.id === id ? { ...current, feedback } : current);
     } catch (error) {
       if (error.status === 401) setUser(null);
@@ -297,8 +296,7 @@ export default function App() {
     return act(async () => {
       const names = await api('cases/' + id, { method: 'PATCH',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) });
-      caseListVersion.current++;
-      setCases(list => list.map(c => c.id === id ? { ...c, ...names } : c));
+      updateCaseListItem(id, names);
       setThread(c => c?.id === id ? { ...c, ...names } : c);
     });
   }
@@ -326,6 +324,7 @@ export default function App() {
             <MessageForm draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
           </section>
           {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
+            onFeedbackChange={feedback => updateCaseListItem(thread.id, { feedback })}
             pendingFeedback={pendingFeedback[thread.id]} saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
         </EnterPreferenceProvider>
       </article>

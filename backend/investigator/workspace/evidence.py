@@ -287,7 +287,13 @@ def inspect_program(raw):
         raise WorkspaceError(400, f"服務無法確認程式檔案，請檢查路徑與存取權限：{raw}") from None
 
 
-def write_image(workspace, message_id, image, workspace_root=None):
+def image_name(message_id, position, extension):
+    # Position zero denotes a legacy attachment referenced by an existing session.
+    suffix = "-%03d" % position if position else ""
+    return "message-%d%s.%s" % (message_id, suffix, extension)
+
+
+def write_image(workspace, message_id, image, workspace_root=None, position=0):
     header, encoded = image.split(",", 1)
     extension = {"data:image/png;base64": "png", "data:image/jpeg;base64": "jpg"}[header]
     workspace = Path(workspace)
@@ -309,7 +315,7 @@ def write_image(workspace, message_id, image, workspace_root=None):
         with directory_handle(directory) as anchor:
             if shared:
                 group_mode(anchor, gid, 0o770)
-            name = "message-%d.%s" % (message_id, extension)
+            name = image_name(message_id, position, extension)
             with tempfile.NamedTemporaryFile(dir=anchor, delete=False) as stream:
                 temporary = Path(stream.name)
                 try:
@@ -366,10 +372,10 @@ def prepare_turn(workspace, state, base, mapping, filename, token, revision, ima
                 result.update(revision=rev, source=source)
         if rebuild:
             group_mode(handle, handle.stat().st_gid, 0o770)
-        for mid in image_ids:
-            if not any((handle / "attachments" / ("message-%d.%s" % (mid, ext))).is_file()
+        for mid, position in image_ids:
+            if not any((handle / "attachments" / image_name(mid, position, ext)).is_file()
                        for ext in ("png", "jpg")):
-                result["missing_images"].append(mid)
+                result["missing_images"].append((mid, position))
     return result
 
 

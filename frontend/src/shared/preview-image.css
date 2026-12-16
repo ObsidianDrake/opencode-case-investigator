@@ -1,0 +1,11 @@
+.image-thumbnail {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.image-thumbnail:hover { outline: 2px solid var(--brick); }
+.image-thumbnail img { display: block; border-radius: inherit; }

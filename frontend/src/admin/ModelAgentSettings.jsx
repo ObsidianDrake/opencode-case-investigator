@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import HostTabs, { HostRefresh } from './HostTabs';
 import api from '../api';
 import InvestigationAgent from './InvestigationAgent';
-import GlideSelect from './glide-select/GlideSelect';
+import GlideSelect from '../shared/glide-select/GlideSelect';
 import './model-agent.css';
 
 export default function ModelAgentSettings({ sites }) {

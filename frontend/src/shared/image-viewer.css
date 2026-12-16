@@ -1,0 +1,22 @@
+.case-viewer {
+  --yarl__color_backdrop: rgb(10 14 22 / 94%);
+  --yarl__color_button: #eef3ff;
+  --yarl__thumbnails_container_background_color: #0c121f;
+  --yarl__thumbnails_thumbnail_border_color: #53627b;
+  --yarl__thumbnails_thumbnail_active_border_color: #afccff;
+  --yarl__icon_size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.case-viewer .yarl__toolbar, .case-viewer .yarl__counter {
+  margin: 10px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: rgb(18 26 42 / 85%);
+}
+.case-viewer .yarl__counter { padding: 8px 12px; }
+.case-viewer .yarl__thumbnails_thumbnail_active { box-shadow: 0 0 0 1px #afccff; }
+.viewer-scale { align-self: center; min-width: 5ch; text-align: center; color: white; font-size: 14px; }
+@media (max-width: 480px) {
+  .case-viewer { --yarl__icon_size: 22px; --yarl__thumbnails_container_padding: 10px; }
+  .case-viewer .yarl__toolbar, .case-viewer .yarl__counter { margin: 5px; font-size: 13px; }
+}

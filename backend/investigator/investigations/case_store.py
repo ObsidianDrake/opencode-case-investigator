@@ -11,22 +11,22 @@ from ..runtime import runtime
 
 def content(*, allow_image_only=False):
     body = request.form.get("text","").strip()
-    pic = request.files.get("image")
-    if not body and not (allow_image_only and pic):
-        abort(400, "請描述遇到的狀況，或附上一張圖片。" if allow_image_only else "請填寫訊息。")
+    pictures = request.files.getlist("image")
+    if not body and not (allow_image_only and pictures):
+        abort(400, "請描述遇到的狀況，或附上圖片。" if allow_image_only else "請填寫訊息。")
     if len(body) > 16000:
         abort(400, "文字最多 16000 字。")
-    image = None
-    if pic:
+    images = []
+    for position, pic in enumerate(pictures, 1):
         data = pic.read()
         if data.startswith(b"\x89PNG\r\n\x1a\n"):
             mime = "image/png"
         elif data.startswith(b"\xff\xd8\xff"):
             mime = "image/jpeg"
         else:
-            abort(400,"請上傳 PNG 或 JPEG 圖片。")
-        image = "data:"+mime+";base64,"+base64.b64encode(data).decode()
-    return body,image
+            abort(400, f"第 {position} 張圖片格式錯誤，請上傳 PNG 或 JPEG 圖片。")
+        images.append("data:" + mime + ";base64," + base64.b64encode(data).decode())
+    return body, images
 
 
 def can_manage_case(row):
@@ -44,13 +44,17 @@ def case(cid, *, write=False):
 
 def list_cases():
     return [dict(r) for r in db().execute(
-        "SELECT id,sid,author,program,summary,session_title,custom_title,custom_subtitle,(owner=? OR ?) AS can_manage FROM cases ORDER BY id DESC",
+        """SELECT c.id, c.sid, c.author, c.program, c.summary, c.session_title, c.custom_title, c.custom_subtitle,
+                  (c.owner=? OR ?) AS can_manage, f.outcome AS feedback
+           FROM cases c LEFT JOIN case_feedback f ON f.cid=c.id ORDER BY c.id DESC""",
         (g.user["id"], g.user["admin"]))]
 
 
-def save_question(cid, program, body, image):
-    mid = db().execute("INSERT INTO messages(cid,author,body,image) VALUES(?,?,?,?)",
-                       (cid, g.user["login"], body, image)).lastrowid
+def save_question(cid, program, body, images):
+    mid = db().execute("INSERT INTO messages(cid,author,body) VALUES(?,?,?)",
+                       (cid, g.user["login"], body)).lastrowid
+    db().executemany("INSERT INTO message_images(message_id,position,image) VALUES(?,?,?)",
+                     ((mid, position, image) for position, image in enumerate(images, 1)))
     token_usage.add_question(db(), cid, mid, g.user, program)
 
 

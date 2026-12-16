@@ -12,7 +12,8 @@
     "ogl": "^1.0.11",
     "react": "^19.2.4",
     "react-aria-components": "^1.23.0",
-    "react-dom": "^19.2.4"
+    "react-dom": "^19.2.4",
+    "yet-another-react-lightbox": "^3.33.2"
   },
   "devDependencies": {
     "vite": "~7.3.8"

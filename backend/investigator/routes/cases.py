@@ -23,7 +23,7 @@ def cases():
     service = runtime()
     if request.method == "GET":
         return jsonify(list_cases())
-    body, image = content(allow_image_only=True)
+    body, images = content(allow_image_only=True)
     program = request.form.get("program", "")
     mapping = db().execute(
         """SELECT repo, branch, entry, skills, program_path, program_dirs, ssh_program_dirs
@@ -81,7 +81,7 @@ def cases():
                  str(workspace), str(folder), mapping["skills"], site, mapping["repo"], json.dumps(program_dirs),
                  CASE_PERMISSION_VERSION, mapping["branch"], mapping["entry"]),
             ).lastrowid
-            save_question(cid, program, body, image)
+            save_question(cid, program, body, images)
     logger.info("Case created case=%d program=%s", cid, program)
     return detail(cid), 201
 
@@ -94,12 +94,26 @@ def detail(cid):
         # Start the SQLite read snapshot while the turn identity is stable.
         active = registry.active.get(cid)
         records = db().execute(
-            """SELECT id, author, body, image, reasoning, needs_continuation
-               FROM messages WHERE cid=? ORDER BY id""", (cid,),
+            """SELECT m.id, m.author, m.body, m.image, i.image AS attachment, m.reasoning, m.needs_continuation,
+                      COALESCE(m.answered_at, q.asked_at) AS created_at
+               FROM messages m LEFT JOIN usage_questions q ON q.cid=m.cid AND q.question_id=m.id
+               LEFT JOIN message_images i ON i.message_id=m.id
+               WHERE m.cid=? ORDER BY m.id, i.position""", (cid,),
         )
-    messages = [dict(message) for message in records]
+    messages = []
+    for record in records:
+        if not messages or messages[-1]["id"] != record["id"]:
+            message = dict(record)
+            message.pop("attachment")
+            messages.append(message)
+        if record["attachment"]:
+            message.setdefault("images", []).append(record["attachment"])
+    # Preserve the original single-image response without sending the data twice.
+    for message in messages:
+        if len(message.get("images", [])) == 1:
+            message["image"] = message.pop("images")[0]
     can_rate = row["owner"] == g.user["id"]
-    rating = db().execute("SELECT outcome FROM case_feedback WHERE cid=?", (cid,)).fetchone() if can_rate else None
+    rating = db().execute("SELECT outcome FROM case_feedback WHERE cid=?", (cid,)).fetchone()
     title = row["session_title"]
     if not title and any(m["author"] == "@agent" for m in messages):
         title = session_title(row)
@@ -163,6 +177,7 @@ def delete_case(cid):
             path = "/session/" + quote(row["sid"], safe="") + "?" + query
             if runtime().opencode("OpenCode delete session", path, method="DELETE", timeout=15, site=row["site"]) is not True:
                 abort(502, "OpenCode 未確認刪除 session，案件已保留，請稍後重試。")
+        db().execute("DELETE FROM message_images WHERE message_id IN (SELECT id FROM messages WHERE cid=?)", (cid,))
         db().execute("DELETE FROM messages WHERE cid=?", (cid,))
         db().execute("DELETE FROM cases WHERE id=?", (cid,))
     return "", 204

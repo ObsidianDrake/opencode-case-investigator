@@ -23,6 +23,9 @@ CREATE TABLE IF NOT EXISTS case_feedback (
     outcome TEXT NOT NULL CHECK(outcome IN ('resolved', 'partial', 'unresolved')),
     updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, cid INTEGER, author TEXT, body TEXT, image TEXT);
+CREATE TABLE IF NOT EXISTS message_images (
+    message_id INTEGER NOT NULL, position INTEGER NOT NULL CHECK(position > 0), image TEXT NOT NULL,
+    PRIMARY KEY(message_id, position));
 CREATE INDEX IF NOT EXISTS thread ON messages(cid,id);
 """
 
@@ -41,6 +44,8 @@ def init_database(app, config):
                     db.execute("INSERT INTO service_settings VALUES ('session_key', ?)", (app.secret_key,))
                 else:
                     app.secret_key = key[0]
+            if "answered_at" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
+                db.execute("ALTER TABLE messages ADD COLUMN answered_at INTEGER")
             if "source_revision" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:
                 db.execute("ALTER TABLE messages ADD COLUMN source_revision TEXT")
             if "reasoning" not in {c[1] for c in db.execute("PRAGMA table_info(messages)")}:

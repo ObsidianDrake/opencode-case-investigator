@@ -144,7 +144,8 @@ class SitesTests(ServiceFixture):
                                   dict(title="test"), [], True]
             image = (io.BytesIO(b"\x89PNG\r\n\x1a\nimage"), "log.png")
             with patch("investigator.routes.cases.run_evidence", side_effect=AssertionError("used local run root")):
-                created = self.api("POST", "cases", data=dict(form, image=image))
+                second = (io.BytesIO(b"\xff\xd8\xffsecond"), "log.jpg")
+                created = self.api("POST", "cases", data=dict(form, image=[image, second]))
             self.assertEqual(created.status_code, 201)
             self.assertEqual(created.json["site"], "Research Lab")
             env["SSH_SITES"]["remote-lab"]["name"] = "New Lab"
@@ -159,6 +160,10 @@ class SitesTests(ServiceFixture):
             parts = payload["parts"]
             self.assertIn("site-b evidence", parts[0]["text"])
             attachment = Path(parts[1]["text"].splitlines()[-1])
+            other = Path(parts[2]["text"].splitlines()[-1])
+            self.assertTrue(attachment.name.endswith("-001.png"))
+            self.assertTrue(other.name.endswith("-002.jpg"))
+            self.assertEqual(other.read_bytes(), b"\xff\xd8\xffsecond")
             self.assertEqual(attachment.parents[2], remote_root)
             self.assertTrue(attachment.is_file())
             self.assertEqual(attachment.stat().st_mode & 0o777, 0o660)

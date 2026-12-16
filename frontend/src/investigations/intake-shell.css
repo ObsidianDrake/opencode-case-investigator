@@ -33,7 +33,7 @@
 #workspace[data-theme] .case-panel > .panel-toggle { position:absolute; right:10px; top:14px; background:transparent; border:0; color:var(--muted); }
 #workspace[data-theme] :is(#new,.primary) { color:var(--on-action); background:var(--brick); box-shadow:none; border:0; border-radius:6px; font:600 14px/1.4 system-ui,sans-serif; }
 #workspace[data-theme] #new { margin-top:6px; }
-#workspace[data-theme] .case-panel h2 { color:var(--muted); font:500 13px system-ui,sans-serif; }
+#workspace[data-theme] .case-panel h2 { color:var(--muted); font:500 13px/1 system-ui,sans-serif; }
 #workspace[data-theme] .case-link strong { font:600 14px system-ui,sans-serif; }
 #workspace[data-theme] button:hover:not(:disabled, .thinking-toggle) { background:var(--hover); color:var(--ink); border-color:var(--muted); }
 #workspace[data-theme] :is(#new,.primary):hover:not(:disabled) { background:var(--action-hover); color:var(--on-action); }
@@ -72,13 +72,13 @@
   .theme-list::before { transition:none; }
 }
 .intake-location { margin-right:auto; color:var(--muted); font-size:14px; }
-#workspace[data-theme] #intake { flex:none; width:min(730px,100%); margin:auto; padding:26px clamp(16px,3vw,44px); }
+#workspace[data-theme] #intake { flex:none; width:min(1040px,100%); margin:auto; padding:26px clamp(16px,3vw,44px); }
 .intake-heading { text-align:center; font:600 clamp(24px,2.2vw,34px)/1.25 system-ui,sans-serif; margin:0; }
 .intake-heading .text-type { min-width:6em; min-height:1.25em; text-align:start; vertical-align:top; }
-#workspace[data-theme] #report { flex:none; background:var(--card); padding:18px 20px; margin-top:18px; border-radius:12px; box-shadow:none; }
+#workspace[data-theme] #report { flex:none; background:var(--card); padding:clamp(14px,2vw,26px); margin-top:18px; border-radius:12px; box-shadow:none; }
 #workspace[data-theme] #report :is(label, legend) { font-size:14px; }
 #workspace[data-theme] .draft { background:var(--sheet); }
-#workspace[data-theme] #report textarea { min-height:4.5em; }
+
 #workspace[data-theme] :focus-visible,#workspace[data-theme] .draft:focus-within { outline-color:var(--brick); }
 @media(max-width:760px) {
   #workspace[data-theme],#workspace[data-theme].cases-closed { grid-template-columns:minmax(0,1fr); }
@@ -99,7 +99,7 @@
 #thread .thread-heading h1 { font:650 clamp(20px, 2vw, 30px)/1.25 system-ui,sans-serif; }
 #thread .thread-heading .compact-title { font-size:18px; }
 #thread #subtitle { color:var(--ink); }
-#thread .heading-toggle { right:6px; width:32px; height:32px; padding:0; border-radius:8px; }
+#thread .heading-toggle { right:6px; top:10px; width:32px; height:32px; padding:0; border-radius:8px; }
 #thread #messages { padding:8px 12px; scrollbar-color:var(--line) transparent; }
 #thread .message-body { border-radius:12px; background:var(--sheet); }
 #thread .human .message-body { border-color:var(--line); background:var(--hover); }
@@ -112,10 +112,6 @@
 #thread .reply-heading h2 { margin:0 4px; font:600 15px/1.4 system-ui,sans-serif; }
 #thread .reply-heading .panel-toggle { background:var(--sheet); color:var(--muted); }
 #thread #reply { flex:1; padding:0; border:0; background:transparent; box-shadow:none; }
-#thread .case-feedback { margin-top:12px; }
-#thread .case-feedback legend { font-size:14px; }
-#thread .case-feedback button { border-radius:7px; font-size:13px; padding:5px 9px; }
-#workspace[data-theme] .case-feedback button[aria-pressed=true] { color:var(--on-action); background:var(--brick); }
 #thread:not(:has(.reply-panel)) { grid-template-columns:minmax(0,1fr); grid-template-areas:"heading" "conversation"; }
 
 .intake-preloader {
@@ -178,13 +174,17 @@
 .prompt-box:focus-within { border-color:var(--brick); box-shadow:0 0 0 3px color-mix(in srgb,var(--brick) 14%,transparent); }
 :is(#report,#reply) .prompt-box .draft { padding:1px 2px 8px; border:0; background:transparent; outline:0; flex-direction:column; }
 #workspace[data-theme] :is(#report,#reply) .prompt-box textarea { min-height:80px; line-height:1.6; font-size:15px; }
+#workspace[data-theme] #report .prompt-box textarea {
+  min-height:clamp(160px,24dvh,340px); font-size:16px; line-height:1.7; resize:vertical; flex:auto;
+}
+#report .tools { flex-wrap:wrap; }
 .prompt-box .tools { border:0; margin:0; padding:4px 0 0; }
 :is(#report,#reply) .prompt-box .attach { padding:6px 10px; gap:6px; color:var(--muted); border:1px solid var(--line); border-radius:99px; }
 :is(#report,#reply) .prompt-box .attach:is(:hover,:focus-within) { color:var(--ink); background:var(--hover); }
 #workspace[data-theme] .prompt-box .primary { border-radius:999px; padding:8px 15px; }
 :is(#report,#reply) .prompt-box .draft-image {
   max-width:100%; border:1px solid var(--line); border-radius:9px; background:var(--card);
-  padding:4px 8px; margin:3px 0 6px; align-self:flex-start;
+  padding:4px 6px;
 }
 
 :is(#report,#reply) .enter-preference { gap:7px; margin-inline-start:auto; color:var(--muted); white-space:nowrap; }

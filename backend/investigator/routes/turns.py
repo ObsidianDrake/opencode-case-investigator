@@ -33,8 +33,10 @@ def case_activity(cid):
                           reasoning="\n\n".join(active["reasoning"].values()))
     # Reading upstream history can outlive the turn that requested it.
     current = turns().get(cid)
-    last = db().execute("SELECT MAX(id) FROM messages WHERE cid=?", (cid,)).fetchone()[0]
-    return jsonify(turn_id=current["id"] if current else None, last_message_id=last,
+    last, feedback = db().execute(
+        """SELECT MAX(id), (SELECT outcome FROM case_feedback WHERE cid=?)
+           FROM messages WHERE cid=?""", (cid, cid)).fetchone()
+    return jsonify(turn_id=current["id"] if current else None, last_message_id=last, feedback=feedback,
                    **(status if current is active else {}))
 
 
@@ -79,8 +81,11 @@ def turn_workspace(row, message):
         if not mapping:
             raise ServiceUnavailable("找不到此舊案件的 repository 分支設定。")
         branch, entry = mapping
-    image_ids = [r[0] for r in db().execute(
-        "SELECT id FROM messages WHERE cid=? AND image IS NOT NULL AND id<?", (row["id"], message["id"]))]
+    image_ids = [tuple(r) for r in db().execute(
+        """SELECT m.id, COALESCE(i.position, 0) FROM messages m
+           LEFT JOIN message_images i ON i.message_id=m.id
+           WHERE m.cid=? AND m.id<? AND (m.image IS NOT NULL OR i.position IS NOT NULL)
+           ORDER BY m.id, i.position""", (row["id"], message["id"]))]
     program_path = row["evidence"].partition("\n實際程式路徑：")[2].split("\n", 1)[0]
     root = workspace_root(site)
     args = dict(workspace_root=root, workspace=row["workspace"], base=service.base,
@@ -105,9 +110,12 @@ def turn_workspace(row, message):
                      (path, current["session_directory"], row["id"]))
         if repo:
             db().execute("UPDATE messages SET source_revision=? WHERE id=?", (current["revision"], message["id"]))
-    for mid in prepared["missing_images"]:
-        image = db().execute("SELECT image FROM messages WHERE id=?", (mid,)).fetchone()[0]
-        args = dict(workspace_root=root, workspace=path, message_id=mid, image=image)
+    for mid, position in prepared["missing_images"]:
+        image = db().execute(
+            """SELECT COALESCE(i.image, m.image) FROM messages m
+               LEFT JOIN message_images i ON i.message_id=m.id AND i.position=?
+               WHERE m.cid=? AND m.id=?""", (position, row["id"], mid)).fetchone()[0]
+        args = dict(workspace_root=root, workspace=path, message_id=mid, position=position, image=image)
         if "target" in site:
             ssh_call(site, "image", **args)
         else:
@@ -125,14 +133,14 @@ def turn(cid):
         if followup:
             if message["author"] != "@agent":
                 abort(409, "請先取得上一則訊息的回覆。")
-            body, img = content()
+            body, images = content()
         elif message["author"] == "@agent":
             return "", 204
 
         with turns().track(cid) as active:
             if followup:
                 with db():
-                    save_question(cid, row["program"], body, img)
+                    save_question(cid, row["program"], body, images)
                 message = db().execute("SELECT * FROM messages WHERE cid=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
             skills = json.loads(row["skills"] or "[]")
             resume = message["needs_continuation"] or request.form.get("action") == "continue"

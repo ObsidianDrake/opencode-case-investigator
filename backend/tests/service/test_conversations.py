@@ -70,6 +70,9 @@ class ConversationsTests(ServiceFixture):
         detail = self.api("GET",cid).json
         self.assertEqual(detail["author"], "alice")
         messages = detail["messages"]
+        self.assertEqual(messages[0]["created_at"], create.json["messages"][0]["created_at"])
+        for message in messages:
+            self.assertGreater(message["created_at"], 0)
         self.assertEqual([m["author"] for m in messages],["alice","@agent","bob","@agent"])
 
     @patch("investigator.workspace.evidence.source_context", return_value=("revision", "source"))
