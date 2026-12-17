@@ -132,7 +132,8 @@ def ssh_call(site, operation, **args):
         request = json.dumps(dict(operation=operation, args=args)).encode()
         source = Path(__file__).with_name("evidence.py").read_bytes()
         result = subprocess.run(command, input=request + b"\n" + source,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300, check=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                timeout=15 if operation == "run_folder_error" else 300, check=True,
                                 env=env, start_new_session=True)
         reply = json.loads(result.stdout)
         if "error" in reply:

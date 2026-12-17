@@ -170,6 +170,17 @@ class SitesTests(ServiceFixture):
             self.assertEqual(attachment.stat().st_gid, self.run.stat().st_gid)
             for directory in (attachment.parent, attachment.parent.parent):
                 self.assertEqual(directory.stat().st_mode & 0o777, 0o770)
+            with patch("investigator.routes.turns.run_folder_error", side_effect=AssertionError("used local run root")):
+                self.assertEqual(self.api("GET", case + "/run-folder").status_code, 204)
+                self.run.rename(self.root / "moved")
+                before = remote.call_count
+                self.assertIn("找不到", self.api("GET", case + "/run-folder").json["error"])
+                self.assertEqual(self.api("POST", case + "/turn", data={"text": "blocked"}).status_code, 422)
+                self.assertEqual(remote.call_count, before)
+                with patch("investigator.routes.turns.ssh_call", side_effect=ServiceUnavailable):
+                    self.assertIn("連線", self.api("GET", case + "/run-folder").json["error"])
+                    self.assertEqual(self.api("POST", case + "/turn", data={"text": "offline"}).status_code, 422)
+                    self.assertEqual(self.api("GET", case).status_code, 200)
             self.assertEqual(self.api("DELETE", case).status_code, 204)
             for call in remote.call_args_list:
                 self.assertEqual(urlsplit(call.args[1]).netloc, "site-b.invalid:4096")

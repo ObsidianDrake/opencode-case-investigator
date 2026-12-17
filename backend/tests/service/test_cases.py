@@ -11,6 +11,67 @@ from .fixture import ServiceFixture
 
 
 class CasesTests(ServiceFixture):
+    @patch("investigator.workspace.evidence.source_context", return_value=("revision", "source"))
+    @patch("investigator.upstream.remote")
+    def test_run_folder_blocks_turns_without_losing_history(self, remote, source):
+        self.mapping()
+        self.user()
+        answer = {"parts": [{"type": "text", "text": "ok"}]}
+        remote.side_effect = [{"id": "ses_folder"}, answer, {"title": "folder check"}, answer]
+        created = self.api("POST", "cases", data=dict(text="test", program="demo", folder=str(self.run))).json
+        path = "cases/%d" % created["id"]
+        check = path + "/run-folder"
+        turn = path + "/turn"
+        self.assertEqual(self.api("GET", check).status_code, 204)
+        self.run.rmdir()
+        self.assertEqual(self.api("POST", turn).status_code, 422)
+        self.assertEqual(self.api("POST", turn, data={"action": "continue"}).status_code, 422)
+        self.assertEqual(remote.call_count, 1)
+        self.assertEqual(source.call_count, 1)
+        self.run.mkdir(mode=0o550)
+        self.assertEqual(self.api("POST", turn).status_code, 204)
+        history = self.api("GET", path).json["messages"]
+        source.reset_mock()
+        remote.reset_mock()
+
+        def verify_blocked(reason):
+            status = self.api("GET", check)
+            self.assertEqual(status.status_code, 422)
+            self.assertIn(reason, status.json["error"])
+            response = self.api("POST", turn, data=dict(text="blocked"))
+            self.assertEqual(response.status_code, 422)
+            self.assertEqual(response.json, status.json)
+            self.assertEqual(response.json["code"], "run_folder_unavailable")
+            self.assertEqual(self.api("GET", path).json["messages"], history)
+            self.assertIsNone(self.api("GET", path + "/activity").json["turn_id"])
+            with sqlite3.connect(self.root / "state/cases.sqlite") as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM usage_questions").fetchone()[0], 1)
+            source.assert_not_called()
+            remote.assert_not_called()
+
+        self.run.rmdir()
+        verify_blocked("找不到")
+        self.user(2, True)
+        verify_blocked("找不到")
+        self.user(2)
+        self.assertEqual(self.api("GET", check).status_code, 403)
+        self.assertEqual(self.api("POST", turn, data=dict(text="blocked")).status_code, 403)
+        self.user()
+        self.run.touch()
+        verify_blocked("資料夾")
+        self.run.unlink()
+        self.run.symlink_to(self.root)
+        verify_blocked("資料夾")
+        self.run.unlink()
+        self.run.mkdir(mode=0o550)
+        with patch("investigator.workspace.evidence.os.access", return_value=False):
+            verify_blocked("權限")
+        with patch("investigator.workspace.evidence.os.scandir", side_effect=PermissionError):
+            verify_blocked("權限")
+        self.assertEqual(self.api("GET", check).status_code, 204)
+        self.assertEqual(self.api("POST", turn, data=dict(text="restored")).status_code, 204)
+        self.assertEqual(self.api("GET", path).json["messages"][-2]["body"], "restored")
+
     @patch("investigator.upstream.remote")
     def test_ordered_images_retry_restore_and_followup(self, remote):
         self.user(admin=True)

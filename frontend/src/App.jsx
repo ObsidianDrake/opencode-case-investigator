@@ -195,29 +195,28 @@ export default function App() {
     pendingTurns.current.add(id);
     const outgoing = body ? { id: 'outgoing', after: thread.messages.at(-1)?.id,
       author: user.login, body: body.get('text'), images: body.getAll('image') } : null;
-    setCases(list => list.map(c => c.id === id ? { ...c, outgoing, running: true, turnError: '' } : c));
+    setCases(list => list.map(c => c.id === id ? { ...c, outgoing, running: true, turnError: null } : c));
     let accepted = false;
-    let errorMessage = '';
-    let conflict = false;
+    let turnError = null;
     try {
       await api('cases/' + id + '/turn', { method: 'POST', body });
       accepted = true;
     } catch (error) {
-      errorMessage = error.message;
-      conflict = error.status === 409;
+      turnError = error;
       if (error.status === 401) setUser(null);
     }
     try {
+      if (turnError?.code === 'run_folder_unavailable') return false;
       const updated = await refreshCase(id);
-      if (conflict && updated.active_turn) errorMessage = '';
+      if (turnError?.status === 409 && updated.active_turn) turnError = null;
       if (outgoing && updated.messages.some(m => m.id > outgoing.after &&
           m.author === outgoing.author && m.body === outgoing.body.trim())) accepted = true;
     } catch (error) {
-      if (!errorMessage) errorMessage = error.message;
+      if (!turnError) turnError = error;
       if (error.status === 401) setUser(null);
     } finally {
       pendingTurns.current.delete(id);
-      setCases(list => list.map(c => c.id === id ? { ...c, outgoing: null, running: false, turnError: errorMessage } : c));
+      setCases(list => list.map(c => c.id === id ? { ...c, outgoing: null, running: false, turnError } : c));
     }
     return accepted;
   }

@@ -1,3 +1,4 @@
+import copyText from './copyText';
 import { memo, useMemo } from 'react';
 import MarkdownIt from 'markdown-it';
 
@@ -79,27 +80,7 @@ async function copyBash(event) {
   const button = event.target.closest('.copy-bash');
   if (!button) return;
   const code = button.parentElement.querySelector('pre code');
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(code.textContent);
-      showCopyResult(button, true);
-      return;
-    } catch {
-      // Restricted clipboard access can still allow copying a selection.
-    }
-  }
-  const selection = window.getSelection();
-  selection.selectAllChildren(code);
-  try {
-    if (document.execCommand('copy')) {
-      selection.removeAllRanges();
-      showCopyResult(button, true);
-      return;
-    }
-  } catch {
-    // Leave the commands selected for manual copying.
-  }
-  showCopyResult(button, false);
+  showCopyResult(button, await copyText(code));
 }
 
 export default memo(function Markdown({ text }) {

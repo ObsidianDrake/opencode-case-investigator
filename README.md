@@ -65,7 +65,7 @@ make run
 預設從啟動時的工作目錄讀取 `config.yml`。其他位置可用 `make run CONFIG=/path/to/config.yml`，或 `backend/dist/case-investigator --config /path/to/config.yml`。修改設定後重新啟動服務。指定檔案時，所有服務設定都取自該檔。既有部署在未指定檔案且工作目錄沒有 `config.yml` 時，仍可使用舊版環境變數。
 
 - **服務監聽埠** `server.port` 必填，請指定 1 到 65535 的整數。使用舊版環境變數啟動時須設定 `PORT`。若指定埠已被占用，服務會停止啟動。經 Traefik 登入時，Gitea 回呼網址由公開入口與子路徑決定。
-- **程式執行位置**須可讀取、可進入。測試與附件使用執行站點設定的共享工作區。
+- **程式執行位置**須可讀取、可進入。測試與附件使用執行站點設定的共享工作區。開啟可追問的案件時，系統會在原站點檢查執行目錄。若目錄遺失、權限不足或站點無法連線，追問區會顯示原因並暫停追問與重試，既有對話仍可閱讀。恢復後可按「重新檢查」。送出時後端會在儲存追問、同步 Git 和呼叫 OpenCode 前再次確認目錄。
 - **內部身分**依部署設定的 `access_policy.account_email_domains` 與 `excluded_account_prefixes` 判定。完整比對 Gitea email 網域，先排除 email 帳號部分以指定字串開頭者，兩者都忽略大小寫。例如網域設為 `example.invalid`、前綴設為 `demo_` 時，`alice@example.invalid` 可登入，`DEMO_alice@example.invalid` 和 `alice@sub.example.invalid` 都會被拒絕。前綴針對 email 的 @ 左側。只有通過內部身分判定後才繼承 Gitea admin。
 - **Session 簽章**保護瀏覽器中本服務的登入 cookie。登入有效期為 12 小時，瀏覽器每次向查案服務發出請求都會續期。首次啟動會在 `server.state_dir` 下的 `cases.sqlite` 自動建立隨機金鑰，後續重啟沿用。此目錄及備份限服務帳號存取。既有部署若要繼續使用原金鑰，可將舊 `SESSION_SECRET` 放入選用欄位 `server.session_secret`。更新前簽發的 cookie 沒有 email 欄位，需重新登入一次；日後更新內部帳號規則並重啟，既有 session 在下次 API 請求也會套用新規則。
 - **Gitea repository 搜尋**使用部署設定的 `gitea.token` 個人存取權杖，列出該 token 可讀取的公開與私有 repository。未設定時，使用目前登入管理員的 Gitea OAuth token；更新後既有管理員需重新登入以授權 `read:repository`。Git 抓取及更新原始碼仍使用 `gitea.token` 或服務帳號既有的 Git 認證。

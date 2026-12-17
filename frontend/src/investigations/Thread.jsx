@@ -7,6 +7,8 @@ import Markdown, { LinkedText } from '../shared/Markdown';
 import PanelToggle from '../shared/PanelToggle';
 import CaseFeedback from './CaseFeedback';
 import MessageForm from './MessageForm';
+import FolderWarning from './FolderWarning';
+import useRunFolder from './useRunFolder';
 import QuoteSelection from './QuoteSelection';
 import { caseTitle, caseSubtitle } from './caseTitles';
 
@@ -77,6 +79,9 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
   const [snapshot, setSnapshot] = useState(null);
   const activity = thread.active_turn || snapshot?.turn_id;
   const running = Boolean(thinking || activity);
+  const rejection = turnError?.code === 'run_folder_unavailable' ? turnError : null;
+  const folder = useRunFolder(thread.id, thread.can_reply && !running, rejection);
+  const blocked = Boolean(folder.reason);
   const [idleReplyOpen, setIdleReplyOpen] = useState(() => window.innerWidth > 760);
   const [runningReplyOpen, setRunningReplyOpen] = useState(false);
   const [beam, setBeam] = useState(null);
@@ -91,6 +96,9 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
   }
   const replyOpen = running ? runningReplyOpen || beam !== null : idleReplyOpen;
   useEffect(() => { if (!running) setRunningReplyOpen(false); }, [running]);
+  useEffect(() => {
+    if (blocked) setIdleReplyOpen(true);
+  }, [blocked]);
   const manualHeading = useRef(false);
   const log = useRef(null);
   const replyDraft = useRef(null);
@@ -218,8 +226,8 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
         <MessageImages message={m} />
       </div>;
     })}</div>
-    {thread.can_reply && !pending && !running && !busy && <QuoteSelection log={log} onAdd={appendQuote} />}
-    {turnError && <p role="alert">{turnError}</p>}
+    {thread.can_reply && !pending && !running && !busy && folder.reason === '' && <QuoteSelection log={log} onAdd={appendQuote} />}
+    {turnError && !rejection && <p role="alert">{turnError.message}</p>}
     </div>
     {thread.can_reply && <aside className="reply-panel" aria-label="回覆案件">
       <div className="reply-heading">{replyOpen && <h2>追問案件</h2>}
@@ -230,9 +238,11 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
           else setIdleReplyOpen(!replyOpen);
         }} /></div>
       <div id="reply-content" hidden={!replyOpen}>
+      {blocked && <FolderWarning site={thread.site} path={thread.folder} {...folder} />}
       {pending && beam === null
-      ? !running && <button id="retry" disabled={busy} onClick={retry}>重新取得回覆</button>
-      : <MessageForm draftKey={draftKey} draftRef={replyDraft} busy={busy || running || pending} beam={beam} onSend={sendReply} onError={onError} />}
+      ? !running && !blocked && <button id="retry" disabled={busy || folder.reason === null} onClick={retry}>重新取得回覆</button>
+      : <MessageForm draftKey={draftKey} draftRef={replyDraft} hidden={blocked}
+          busy={busy || running || pending || folder.reason !== ''} beam={beam} onSend={sendReply} onError={onError} />}
       </div>
     </aside>}
   </section>;

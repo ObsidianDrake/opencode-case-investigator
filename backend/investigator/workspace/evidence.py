@@ -42,8 +42,8 @@ def run_evidence(raw):
         raise WorkspaceError(400, "無法存取程式執行位置，請確認資料夾路徑與權限。") from None
 
 
-def log_context(folder):
-    pieces = []
+@contextmanager
+def run_directory(folder):
     # Anchor reads to the open directory and reject links and special files.
     fd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -53,6 +53,34 @@ def log_context(folder):
         os.stat(".", dir_fd=fd)
         if not os.access(folder, os.R_OK | os.X_OK):
             raise WorkspaceError(403, "查案服務帳號無法讀取或進入程式執行位置，請確認資料夾權限。")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def run_folder_error(raw):
+    if not raw or not Path(raw).is_absolute():
+        return "案件沒有有效的原始執行路徑，請重新建立案件。"
+    try:
+        with run_directory(Path(raw)) as fd, os.scandir(fd) as entries:
+            # Check listing access without reading logs again.
+            next(entries, None)
+    except FileNotFoundError:
+        return "找不到原始執行目錄，可能已被刪除或移動。"
+    except NotADirectoryError:
+        return "原始執行路徑已不再指向可用的資料夾。"
+    except PermissionError:
+        return "查案服務帳號沒有讀取或進入原始執行目錄的權限。"
+    except WorkspaceError as error:
+        return error.description
+    except (OSError, ValueError):
+        return "無法存取原始執行目錄，請確認路徑與掛載狀態。"
+    return None
+
+
+def log_context(folder):
+    pieces = []
+    with run_directory(folder) as fd:
         with os.scandir("/proc/self/fd/%d" % fd) as entries:
             for entry in entries:
                 if not entry.name.lower().endswith((".log", ".err", ".out")):
@@ -70,8 +98,6 @@ def log_context(folder):
                     continue
                 if len(pieces) == 6:
                     break
-    finally:
-        os.close(fd)
     return "\n".join(pieces)
 
 
@@ -407,6 +433,8 @@ def file_query_workspace(key, scope=None, source=None, modules=None):
 
 
 def workspace_operation(operation, args):
+    if operation == "run_folder_error":
+        return run_folder_error(args["folder"])
     if operation == "inspect":
         folder, logs = run_evidence(args["folder"])
         if args["program_path"]:

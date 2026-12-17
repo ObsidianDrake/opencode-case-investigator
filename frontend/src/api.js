@@ -16,6 +16,7 @@ export default async function api(path, options = {}) {
       ? (path === 'me' ? '' : '登入已逾時，請重新登入 Gitea。')
       : details.error || '服務無法回應。');
     error.status = response.status;
+    error.code = details.code;
     throw error;
   }
   return response.status === 204 ? null : response.json();

@@ -31,7 +31,7 @@ export function EnterPreferenceProvider({ userId, children }) {
   return <EnterPreference.Provider value={[enabled, change]}>{children}</EnterPreference.Provider>;
 }
 
-export default function MessageForm({ draftKey, programs, sites = [], busy, onSend, onError, draftRef, beam }) {
+export default function MessageForm({ draftKey, programs, sites = [], busy, onSend, onError, draftRef, beam, hidden }) {
   const intake = programs !== undefined;
   const [enterToSend, changeEnterPreference] = useContext(EnterPreference);
   const programNames = useMemo(
@@ -164,7 +164,7 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
     </div>
   </>;
 
-  return <form id={intake ? 'report' : 'reply'} onSubmit={submit} onKeyDown={intake ? preventImplicitSubmit : undefined}>
+  return <form hidden={hidden} id={intake ? 'report' : 'reply'} onSubmit={submit} onKeyDown={intake ? preventImplicitSubmit : undefined}>
     {intake && <>
       <IntakePicker name="program" label="執行的程式" placeholder="輸入程式名稱搜尋"
         names={programNames} value={program} disabled={busy}

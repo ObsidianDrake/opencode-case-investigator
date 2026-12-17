@@ -12,12 +12,33 @@ from ..database import db
 from ..investigations.history import read_history, record_history, session_title, update_reasoning, usage_summary
 from ..investigations.runner import investigate, save_reply
 from ..runtime import runtime
-from ..workspace.evidence import prepare_turn, write_image
+from ..workspace.evidence import prepare_turn, run_folder_error, write_image
 from ..workspace.site_workspace import ssh_call, workspace_root
 from ..investigations.turn_registry import turns
 
 logger = logging.getLogger(__name__)
 bp = Blueprint("turns", __name__)
+
+
+def check_run_folder(row):
+    # Snapshot-era cases may have only the original session directory.
+    folder = row["folder"] or row["session_directory"] or row["workspace"]
+    try:
+        site = runtime().site_config(row["site"])
+        if "target" in site:
+            reason = ssh_call(site, "run_folder_error", folder=folder)
+        else:
+            reason = run_folder_error(folder)
+    except ServiceUnavailable:
+        reason = "暫時無法連線至案件主機確認執行目錄，請稍後再試或聯絡管理員。"
+    if reason:
+        return jsonify(code="run_folder_unavailable", error=reason), 422
+    return None
+
+
+@bp.get("/api/cases/<int:cid>/run-folder")
+def run_folder_status(cid):
+    return check_run_folder(case(cid, write=True)) or ("", 204)
 
 
 @bp.route("/api/cases/<int:cid>/activity")
@@ -136,6 +157,10 @@ def turn(cid):
             body, images = content()
         elif message["author"] == "@agent":
             return "", 204
+
+        blocked = check_run_folder(row)
+        if blocked:
+            return blocked
 
         with turns().track(cid) as active:
             if followup:
