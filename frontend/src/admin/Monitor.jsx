@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import api from '../api';
 import MonitorDateRange from './MonitorDateRange';
 import { createPortal } from 'react-dom';
+import { histogram, median } from './monitorDistribution';
 import './monitor.css';
 
 const fmt = n => n.toLocaleString('zh-TW');
@@ -14,13 +15,6 @@ const stamp = epoch => new Date(epoch * 1000);
 const userKey = row => row.user_id == null ? 'login:' + row.login : 'id:' + row.user_id;
 const dimensionKey = (row, key) => key === 'user' ? userKey(row) : row[key];
 const dimensionLabel = (row, key) => key === 'user' ? row.login : key === 'cid' ? '#' + row.cid : row.program || '未記錄程式';
-
-function median(samples) {
-  if (!samples.length) return null;
-  samples.sort((a,b)=>a-b);
-  const mid = Math.floor(samples.length/2);
-  return samples.length%2 ? samples[mid] : (samples[mid-1]+samples[mid])/2;
-}
 
 function formatElapsed(ms) {
   if (ms==null) return '—';
@@ -180,22 +174,13 @@ function DeleteUsageDialog({ caseId, onDismiss, onDeleted }) {
   </dialog>;
 }
 
-function histogram(values, boundaries, labels) {
-  if (!values.length) return [];
-  const counts = labels.map(()=>0);
-  for (const value of values) {
-    const index = boundaries.findIndex(limit=>value<limit);
-    counts[index<0 ? counts.length-1 : index]++;
-  }
-  return labels.map((label,i)=>({label,count:counts[i]}));
-}
-
 const weekdayLabels = ['星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
 
 function Overview({ rows, cases, data, metric, setMetric }) {
   const caseTokens = cases.filter(c=>c.known && !c.partial).map(c=>c.tokens);
   const durations = rows.flatMap(r=>r.durations_ms ?? []);
   const tokenMedian = median(caseTokens);
+  const durationMedian = median(durations);
   const users = new Map();
   for (const row of rows) {
     const key = userKey(row);
@@ -206,15 +191,20 @@ function Overview({ rows, cases, data, metric, setMetric }) {
     ['user','提問人數',fmt(users.size)],
     ['cid','有提問的案件數',fmt(cases.length)],
     ['tokens','每案 Token 中位數',tokenMedian==null?'—':fmt(tokenMedian)],
-    ['time','OpenCode 耗時中位數',formatElapsed(median(durations))]
+    ['time','OpenCode 耗時中位數',formatElapsed(durationMedian)]
   ];
   let title, bars;
   if (metric==='time') {
     title = 'OpenCode 成功呼叫耗時分布';
-    bars = histogram(durations,[10000,30000,60000,120000],['低於 10 秒','10 至未滿 30 秒','30 至未滿 60 秒','1 至未滿 2 分','2 分以上']);
+    // Keep thresholds exact, even when the summary card rounds the median.
+    bars = histogram(durations, durationMedian, ms => {
+      if (ms < 1000) return fmt(ms) + ' ms';
+      if (ms % 60000 === 0) return fmt(ms / 60000) + ' 分';
+      return fmt(ms / 1000) + ' 秒';
+    });
   } else if (metric==='tokens') {
     title = '每案 Token 用量分布';
-    bars = histogram(caseTokens,[5000,10000,20000,50000],['低於 5 千','5 千至未滿 1 萬','1 萬至未滿 2 萬','2 萬至未滿 5 萬','5 萬以上']);
+    bars = histogram(caseTokens, tokenMedian, fmt);
   } else if (metric==='user') {
     title = '各提問者的案件數';
     bars = Array.from(users,([key,u])=>({key,label:u.login,count:u.cases.size})).sort((a,b)=>b.count-a.count);

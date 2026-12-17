@@ -110,6 +110,10 @@
 }
 #mon-overview-detail ul, #mon-overview-detail p { margin:0; padding:0; }
 #mon-overview-detail li { display:grid; grid-template-columns:minmax(6rem,1fr) 2fr auto; align-items:center; gap:12px; font-size:13px; height:var(--row-height); }
+#mon-overview-detail:is([data-metric=tokens],[data-metric=time]) ul {
+  display:grid; grid-template-columns:fit-content(58%) minmax(0,1fr) auto; column-gap:12px;
+}
+#mon-overview-detail:is([data-metric=tokens],[data-metric=time]) li { grid-column:1/-1; grid-template-columns:subgrid; }
 #mon-overview-detail li span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #mon-overview-detail i { display:block; height:7px; background:#34313a; border-radius:5px; }
 #mon-overview-detail i i { background:var(--accent); }

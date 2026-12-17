@@ -34,7 +34,10 @@ executable package-backend: backend
 	@$(VENV) -c 'import platform, sys, PyInstaller; print("Python %s (%s), PyInstaller %s" % (platform.python_version(), sys.executable, PyInstaller.__version__))'
 	cd backend && venv/bin/python -m PyInstaller --clean --noconfirm --onefile --name case-investigator --add-data '../frontend/dist:frontend/dist' \
 		$(foreach file,$(WORKSPACE_FILES),--add-data '$(WORKSPACE_DIR)/$(file):$(WORKSPACE_DIR)') run_api.py
-test: frontend
+test: frontend test-frontend
+.PHONY: test-frontend
+test-frontend:
+	node --test frontend/tests/*.test.js
 test test-backend: backend
 	cd backend && venv/bin/python -m unittest discover -s tests -v
 run: backend frontend
