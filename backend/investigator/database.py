@@ -70,6 +70,8 @@ def init_database(app, config):
                 db.execute("ALTER TABLE usage_prompts ADD COLUMN elapsed_ms INTEGER")
 
             existing = {c[1]: c for c in db.execute("PRAGMA table_info(cases)")}
+            if "feedback_muted" not in existing:
+                db.execute("ALTER TABLE cases ADD COLUMN feedback_muted INTEGER NOT NULL DEFAULT 0")
             if "usage_revision" not in existing:
                 db.execute("ALTER TABLE cases ADD COLUMN usage_revision INTEGER NOT NULL DEFAULT 0")
                 db.execute("ALTER TABLE cases ADD COLUMN usage_synced INTEGER")

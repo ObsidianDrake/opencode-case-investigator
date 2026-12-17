@@ -74,6 +74,9 @@ class AuthTests(ServiceFixture):
         remote.side_effect = [{"access_token":"test"}, {"id":2, "login":"bob", "email":"bob@internal.invalid"}]
         result = self.client.get(self.prefix+"/auth/callback", query_string={"code":"test", "state":state})
         self.assertEqual(result.location, self.prefix+"/?case=" + case_key)
+        self.assertNotIn("reminders", self.api("GET", "me").json)
+        self.assertEqual(self.api("GET", "me?include=feedback-reminders").json["reminders"], [])
+        self.assertNotIn("reminders", self.api("GET", "me?include=feedback-reminders").json)
 
     @patch("investigator.upstream.remote")
     def test_external_denied_even_if_admin(self,remote):

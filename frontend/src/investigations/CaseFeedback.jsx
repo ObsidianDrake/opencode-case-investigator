@@ -11,12 +11,12 @@ function FeedbackIcon({ outcome }) {
   </svg>;
 }
 
-const options = Object.entries(labels).map(([value, label]) => ({
+export const feedbackOptions = Object.entries(labels).map(([value, label]) => ({
   value, label, icon: <FeedbackIcon outcome={value} />, reselectTitle: '再次點選以取消回饋'
 }));
 
 const filterOptions = [
-  ...options,
+  ...feedbackOptions,
   { value: 'unrated', label: '尚未回饋', icon: <FeedbackIcon /> }
 ].map(option => ({ ...option, reselectTitle: '再次點選以清除篩選' }));
 
@@ -48,7 +48,7 @@ export default function CaseFeedback({ compact, value, busy, saving, onSave }) {
   }
 
   if (compact) return <div className="compact-feedback" data-rated={Boolean(value)} aria-busy={saving}>
-    <GlideSelect options={options} value={value || ''} ariaLabel="案件回饋"
+    <GlideSelect options={feedbackOptions} value={value || ''} ariaLabel="案件回饋"
       placeholder={<><FeedbackIcon />案件回饋</>} align="right" menuWidth={168} radius={12}
       surfaceColor="var(--sheet)" textColor="var(--ink)" highlightColor="var(--hover)" accentColor="var(--brick)"
       disabled={busy} onChange={choose} onReselect={() => choose(value)} />
@@ -56,7 +56,7 @@ export default function CaseFeedback({ compact, value, busy, saving, onSave }) {
 
   return <div className="case-feedback" role="group" aria-label="案件回饋" aria-busy={saving}>
     <span className="feedback-label">案件回饋</span>
-    {options.map(option =>
+    {feedbackOptions.map(option =>
       <button key={option.value} type="button" aria-pressed={value === option.value} disabled={busy}
         aria-disabled={saving || undefined} title={value === option.value ? option.reselectTitle : undefined}
         onClick={() => choose(option.value)}>{option.icon}{option.label}</button>)}

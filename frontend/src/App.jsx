@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './api';
 import Login from './auth/Login';
 import useSessionRefresh from './auth/useSessionRefresh';
+import FeedbackReminder from './investigations/FeedbackReminder';
 import CaseSidebar from './investigations/CaseSidebar';
 import MessageForm, { draftKeyFor, EnterPreferenceProvider } from './investigations/MessageForm';
 import IntakePreloader from './investigations/IntakePreloader';
@@ -31,6 +32,7 @@ export default function App() {
   }
 
   const [user, setUser] = useState(undefined);
+  const dismissReminder = useCallback(() => setUser(current => current && { ...current, reminders: [] }), []);
   const [cases, setCases] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [casesOpen, setCasesOpen] = useState(() => window.innerWidth > 760);
@@ -146,7 +148,7 @@ export default function App() {
 
   useEffect(() => {
     act(async () => {
-      const me = await api('me');
+      const me = await api('me?include=feedback-reminders');
       const [list, mappings] = await Promise.all([api('cases'), api('programs')]);
       setCases(list);
       setPrograms(mappings);
@@ -271,7 +273,7 @@ export default function App() {
     }
   }
 
-  async function saveFeedback(id, outcome) {
+  async function saveFeedback(id, outcome, fromReminder = false) {
     if (Object.hasOwn(pendingFeedback, id)) return;
     setPendingFeedback(current => ({ ...current, [id]: outcome }));
     try {
@@ -281,6 +283,7 @@ export default function App() {
       setThread(current => current?.id === id ? { ...current, feedback } : current);
     } catch (error) {
       if (error.status === 401) setUser(null);
+      if (fromReminder) throw error;
       if (selectedCase.current === id || error.status === 401) setStatus(error.message, '無法儲存案件回饋');
     } finally {
       setPendingFeedback(current => {
@@ -309,6 +312,9 @@ export default function App() {
     {user && showingCurtain && <IntakePreloader theme={intakeTheme} reveal={reveal} onRevealed={() => setReveal(false)} />}
     {user && <div id="workspace" inert={showingCurtain} aria-busy={preparingCase || undefined} data-theme={intakeTheme} className={casesOpen ? '' : 'cases-closed'}>
       {warning}
+      {user.reminders?.length > 0 && <FeedbackReminder reminders={user.reminders} cases={cases}
+        saveFeedback={(id, value) => saveFeedback(id, value, true)}
+        onDismiss={dismissReminder} />}
       <CaseSidebar cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
         open={casesOpen} onToggle={() => setCasesOpen(!casesOpen)} startInvestigation={startInvestigation}
         openCase={openCase} loadingCase={loadingCase} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />

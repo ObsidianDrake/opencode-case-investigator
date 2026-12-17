@@ -310,6 +310,44 @@ class CasesTests(ServiceFixture):
         self.assertEqual(self.api("POST", path + "/turn", data={"text": "再問"}).status_code, 204)
         self.assertEqual(self.api("GET", path).json["feedback"], "resolved")
 
+    @patch("investigator.workspace.evidence.source_context", return_value=("revision", "source"))
+    @patch("investigator.upstream.remote", return_value={"id": "ses_reminder"})
+    def test_feedback_reminders(self, remote, source):
+        self.mapping()
+        self.user()
+        created = self.api("POST", "cases", data=dict(text="test", program="demo", folder=str(self.run))).json
+        path = "cases/%d" % created["id"]
+
+        def reminders():
+            with self.client.session_transaction(path=self.prefix + "/") as session:
+                session["invite_feedback"] = True
+            return self.api("GET", "me?include=feedback-reminders").json["reminders"]
+
+        def mute(value):
+            return self.api("PUT", path + "/feedback-reminder", json={"muted": value}).status_code
+
+        self.assertEqual(reminders(), [])
+        remote.return_value = {"parts": [{"type": "text", "text": "answer"}]}
+        self.assertEqual(self.api("POST", path + "/turn").status_code, 204)
+        rows = reminders()
+        self.assertEqual([r["id"] for r in rows], [created["id"]])
+        self.assertTrue(rows[0]["asked_at"])
+        with self.client.application.extensions["turns"].track(created["id"]):
+            self.assertEqual(reminders(), [])
+        for admin in (False, True):
+            self.user(2, admin)
+            self.assertEqual(reminders(), [])
+            self.assertEqual(mute(True), 403)
+        self.user()
+        self.assertEqual(mute("false"), 400)
+        self.assertEqual(mute(True), 204)
+        self.assertEqual(reminders(), [])
+        self.assertIsNone(self.api("GET", path).json["feedback"])
+        self.assertEqual(mute(False), 204)
+        self.assertEqual(reminders(), rows)
+        self.assertEqual(self.api("PUT", path + "/feedback", json={"outcome": "partial"}).status_code, 200)
+        self.assertEqual(reminders(), [])
+
     @patch("investigator.upstream.remote")
     def test_followup_recreates_cleaned_workspace_and_records_new_revision(self, remote):
         repo = self.root / "repos/samples/demo.git"

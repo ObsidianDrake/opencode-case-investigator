@@ -128,6 +128,18 @@ def detail(cid):
     )
 
 
+@bp.route("/api/cases/<int:cid>/feedback-reminder", methods=["PUT"])
+def set_feedback_reminder(cid):
+    if case(cid)["owner"] != g.user["id"]:
+        abort(403, "只有案件建立者可以變更回饋提醒。")
+    fields = request.get_json()
+    if not isinstance(fields, dict) or not isinstance(fields.get("muted"), bool):
+        abort(400, "請指定是否停止提醒。")
+    with db() as conn:
+        conn.execute("UPDATE cases SET feedback_muted=? WHERE id=?", (fields["muted"], cid))
+    return "", 204
+
+
 @bp.route("/api/cases/<int:cid>/feedback", methods=["PUT"])
 def save_feedback(cid):
     with locked_case(cid) as row, db():

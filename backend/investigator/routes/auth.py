@@ -7,7 +7,7 @@ from flask import Blueprint, abort, g, jsonify, redirect, request, session
 from flask.sessions import SecureCookieSessionInterface
 
 from .. import upstream
-from ..investigations.case_store import list_cases
+from ..investigations.case_store import feedback_reminders, list_cases
 from ..database import db
 from ..runtime import runtime
 from ..settings import internal_email
@@ -70,6 +70,7 @@ def authenticated():
     session.clear()
     session.permanent = True
     session["email"] = email
+    session["invite_feedback"] = True
     session["user"] = dict(id=profile["id"], login=login_name, admin=profile.get("is_admin") is True)
     if session["user"]["admin"] and not service.repository_token:
         now = int(time.time())
@@ -112,7 +113,10 @@ def session_status():
 
 @bp.route("/api/me")
 def me():
-    return jsonify(**g.user, sites=list(runtime().site_keys))
+    account = dict(**g.user, sites=list(runtime().site_keys))
+    if request.args.get("include") == "feedback-reminders" and session.pop("invite_feedback", False):
+        account["reminders"] = feedback_reminders()
+    return jsonify(account)
 
 
 @bp.route("/api/logout", methods=["POST"])

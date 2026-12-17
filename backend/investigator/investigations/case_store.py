@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from flask import abort, g, request
 
 from . import token_usage
+from .turn_registry import turns
 from ..database import db
 from ..runtime import runtime
 
@@ -48,6 +49,19 @@ def list_cases():
                   (c.owner=? OR ?) AS can_manage, f.outcome AS feedback
            FROM cases c LEFT JOIN case_feedback f ON f.cid=c.id ORDER BY c.id DESC""",
         (g.user["id"], g.user["admin"]))]
+
+
+def feedback_reminders():
+    rows = db().execute(
+        """SELECT c.id, (SELECT asked_at FROM usage_questions WHERE cid=c.id
+                         ORDER BY question_id LIMIT 1) AS asked_at
+           FROM cases c
+           WHERE c.owner=? AND c.feedback_muted=0
+             AND NOT EXISTS (SELECT 1 FROM case_feedback WHERE cid=c.id)
+             AND (SELECT author FROM messages WHERE cid=c.id ORDER BY id DESC LIMIT 1)='@agent'
+           ORDER BY c.id DESC""", (g.user["id"],))
+    registry = turns()
+    return [dict(row) for row in rows if not registry.get(row["id"])]
 
 
 def save_question(cid, program, body, images):
