@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import api from '../api';
 import MonitorDateRange from './MonitorDateRange';
 import { createPortal } from 'react-dom';
-import { histogram, median } from './monitorDistribution';
+import { histogram, median, formatTokens, formatMinutes } from './monitorDistribution';
 import './monitor.css';
 
 const fmt = n => n.toLocaleString('zh-TW');
@@ -16,12 +16,6 @@ const userKey = row => row.user_id == null ? 'login:' + row.login : 'id:' + row.
 const dimensionKey = (row, key) => key === 'user' ? userKey(row) : row[key];
 const dimensionLabel = (row, key) => key === 'user' ? row.login : key === 'cid' ? '#' + row.cid : row.program || '未記錄程式';
 
-function formatElapsed(ms) {
-  if (ms==null) return '—';
-  if (ms<1000) return fmt(ms)+' ms';
-  if (ms<60000) return fmt(Math.round(ms/100)/10)+' 秒';
-  return fmt(Math.round(ms/6000)/10)+' 分';
-}
 
 function groups(rows, dimension) {
   const result = new Map();
@@ -190,21 +184,16 @@ function Overview({ rows, cases, data, metric, setMetric }) {
   const cards = [
     ['user','提問人數',fmt(users.size)],
     ['cid','有提問的案件數',fmt(cases.length)],
-    ['tokens','每案 Token 中位數',tokenMedian==null?'—':fmt(tokenMedian)],
-    ['time','OpenCode 耗時中位數',formatElapsed(durationMedian)]
+    ['tokens','每案 Token 中位數',formatTokens(tokenMedian)],
+    ['time','OpenCode 耗時中位數',formatMinutes(durationMedian)]
   ];
   let title, bars;
   if (metric==='time') {
     title = 'OpenCode 成功呼叫耗時分布';
-    // Keep thresholds exact, even when the summary card rounds the median.
-    bars = histogram(durations, durationMedian, ms => {
-      if (ms < 1000) return fmt(ms) + ' ms';
-      if (ms % 60000 === 0) return fmt(ms / 60000) + ' 分';
-      return fmt(ms / 1000) + ' 秒';
-    });
+    bars = histogram(durations, durationMedian, formatMinutes);
   } else if (metric==='tokens') {
     title = '每案 Token 用量分布';
-    bars = histogram(caseTokens, tokenMedian, fmt);
+    bars = histogram(caseTokens, tokenMedian, formatTokens);
   } else if (metric==='user') {
     title = '各提問者的案件數';
     bars = Array.from(users,([key,u])=>({key,label:u.login,count:u.cases.size})).sort((a,b)=>b.count-a.count);

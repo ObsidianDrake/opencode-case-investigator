@@ -1,3 +1,16 @@
+const decimal = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
+// Keep small adjacent cuts distinct when one decimal would round them together.
+const small = new Intl.NumberFormat('zh-TW', { maximumSignificantDigits: 2 });
+
+function scaled(value, divisor, unit) {
+  if (value == null) return '—';
+  const number = value / divisor;
+  return (number < 0.5 ? small : decimal).format(number) + ' ' + unit;
+}
+
+export const formatTokens = tokens => scaled(tokens, 10000, '萬');
+export const formatMinutes = ms => scaled(ms, 60000, '分');
+
 export function median(samples) {
   if (!samples.length) return null;
   samples.sort((a, b) => a - b);
