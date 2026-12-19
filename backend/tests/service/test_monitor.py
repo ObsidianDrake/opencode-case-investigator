@@ -33,10 +33,10 @@ class MonitorTests(ServiceFixture):
         self.assertEqual(self.api("GET", path).status_code, 403)
         now = int(time.time())
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as conn:
-            conn.executemany("INSERT INTO usage_questions VALUES (1,?,?,?,?,?)",
+            conn.executemany("INSERT INTO usage_questions(cid,question_id,user_id,login,program,asked_at) VALUES (1,?,?,?,?,?)",
                              [(10,1,"alice","demo",now),(11,2,"bob","demo",now)])
             conn.executemany("INSERT INTO usage_prompts(cid,prompt_id,question_id) VALUES (1,?,10)", [("a",),("b",)])
-            conn.executemany("INSERT INTO usage_steps VALUES (1,?,?,?,1)",
+            conn.executemany("INSERT INTO usage_steps(cid,assistant_id,prompt_id,total_tokens,completed) VALUES (1,?,?,?,1)",
                              [("s1","a",100),("s2","a",40),("s3","b",10),("s4","unknown",23)])
             conn.execute("UPDATE usage_prompts SET elapsed_ms=CASE prompt_id WHEN 'a' THEN 1200 ELSE 800 END")
             conn.execute("INSERT INTO case_feedback VALUES(1,1,'resolved',?)", (now,))
@@ -61,7 +61,7 @@ class MonitorTests(ServiceFixture):
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         self.assertEqual(self.api("GET", path).json, {"from": None, "to": today})
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as conn:
-            conn.executemany("INSERT INTO usage_questions VALUES(1,?,1,'alice','demo',?)",
+            conn.executemany("INSERT INTO usage_questions(cid,question_id,user_id,login,program,asked_at) VALUES(1,?,1,'alice','demo',?)",
                              [(1, 1577894400), (2, 1672588800), (3, None)])
         bounds = self.api("GET", path).json
         self.assertEqual(bounds, {"from": "2020-01-02", "to": today})
@@ -76,10 +76,10 @@ class MonitorTests(ServiceFixture):
         with sqlite3.connect(self.root / "state" / "cases.sqlite") as conn:
             conn.execute("INSERT INTO cases(id) VALUES(7)")
             for cid in (7, 8):
-                conn.execute("INSERT INTO usage_questions VALUES(?,1,1,'alice','demo',?)", (cid,now))
+                conn.execute("INSERT INTO usage_questions(cid,question_id,user_id,login,program,asked_at) VALUES(?,1,1,'alice','demo',?)", (cid,now))
                 conn.execute("INSERT INTO usage_prompts(cid,prompt_id,question_id) VALUES(?,'p',1)", (cid,))
-                conn.execute("INSERT INTO usage_steps VALUES(?,'s','p',100,1)", (cid,))
-                conn.execute("INSERT INTO usage_steps VALUES(?,'old',NULL,10,1)", (cid,))
+                conn.execute("INSERT INTO usage_steps(cid,assistant_id,prompt_id,total_tokens,completed) VALUES(?,'s','p',100,1)", (cid,))
+                conn.execute("INSERT INTO usage_steps(cid,assistant_id,prompt_id,total_tokens,completed) VALUES(?,'old',NULL,10,1)", (cid,))
         self.user(admin=True)
         self.assertEqual(self.api("DELETE", path).status_code, 409)
         self.assertFalse(next(r for r in self.api("GET","admin/monitor").json["rows"] if r["cid"]==7)["deleted"])

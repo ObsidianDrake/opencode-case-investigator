@@ -1,4 +1,5 @@
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 
@@ -16,7 +17,8 @@ class TurnRegistry:
     @contextmanager
     def track(self, cid):
         # The caller holds the case lock for this entire lifecycle.
-        active = dict(id=uuid.uuid4().hex, reasoning={}, message_id=None, lock=threading.Lock(),
+        active = dict(started=time.monotonic(), dispatch=None,
+                      id=uuid.uuid4().hex, reasoning={}, message_id=None, lock=threading.Lock(),
                       sending=False, stopped=threading.Event(), finished=False)
         if not self.slots.acquire(blocking=False):
             raise ServiceUnavailable("查案服務忙碌，請稍後重新取得回覆。")
@@ -28,6 +30,14 @@ class TurnRegistry:
             with self.lock:
                 del self.active[cid]
             self.slots.release()
+
+    def snapshot(self):
+        # Copy immutable references only. The per-turn lock can be held by
+        # a slow abort request and must not block the entire monitor.
+        with self.lock:
+            return [(cid, turn["started"], turn["dispatch"])
+                    for cid, turn in self.active.items()
+                    if not turn["finished"] and not turn["stopped"].is_set()]
 
     def get(self, cid):
         with self.lock:

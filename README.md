@@ -122,23 +122,36 @@ Gitea 管理員可從查案工作區的「設定」開啟 `<server.prefix>/setti
 
 有登錄 repository 的新案件會在案件的 `source/` checkout 保存建案版本及深度 50 的歷史。agent 可將 bash workdir 設為該目錄，直接使用 `git blame -L 40,45 HEAD -- src/demo.pl` 或 `git log -L 40,45:src/demo.pl HEAD` 追查指定行。舊案的淺層 checkout 若缺少歷史，可依回合提示執行 `prepare-history`，再以前述 Git 指令查詢傳回的目錄。該歷史目錄固定於建案 SHA，於回合結束時清除。
 
+### 管理員即時監測
+
+開啟「System Monitor」的 `/setting/monitor`。案件仍由各主機的管理設定或 OpenCode 預設模型執行。查案者無須選模型。
+
+- 「即時流向」每 4 秒讀取本機 Waitress 程序的查案登錄表和 SQLite，不會因監看而向 OpenCode 查詢對話。切到背景或按「暫停更新」會停止輪詢，查案會繼續。此設計適用於單一 Waitress 程序，無法彙整多個網站程序各自的執行中案件。
+- 點主機篩選，點案件進入對話，點模型列出工作階段。多台主機使用同一個完整模型 ID 時合併顯示。沒有進行中案件時進入待機，靜態連線顯示各主機的設定。只有篩選範圍內沒有案件時會標示「篩選後 0 件」。
+- 每個工作階段的平均輸出速度採用本次 OpenCode 請求已回報的 output tokens 除以自送出以來的秒數，包含等待與工具執行時間。模型節點顯示這些平均值的合計。回報取決於既有查案頁面的進度同步與請求結果，資料不足顯示「—」，待機顯示 0。
+- 「案件紀錄」與「用量分析」沿用台北時區的提問時間。模型以 assistant 回報為優先，缺少時使用當次請求指定值，兩者皆無時另列「未記錄模型」。歷史篩選只影響統計。每案 Token 中位數以完整用量計算，OpenCode 耗時取成功請求，單次請求若包含多個模型則不分攤耗時。
+- 「3D 天際線」與「熱力圖」固定顯示截至今天近 365 天的每日用量，點有案件的日期可開啟當日明細。
+
+升級時服務會在 SQLite 交易內自動加入用量欄位。既有案件可從案件紀錄取得主機，已刪除且缺少主機的舊紀錄只列入全部主機。歷史模型無法從目前的管理設定推定。
+
 ### 案件與帳號的 token 用量
 
 展開案件標題可看到 OpenCode 已回報的 session 總用量。SQLite 的 `usage_questions` 每列代表使用者實際送出的一則提問，保存 Gitea ID、登入名稱、程式名稱和送出時間（Unix 秒）。`usage_prompts` 將原始請求和自動續查連到同一則提問。`usage_steps` 依案件與 assistant 訊息 ID 保存用量，重讀歷史時不會重複加總。刪案後保留這些統計欄位，其中不含訊息本文或附件。
 
-以下 SQL 可查升級後各帳號的提問次數與已回報 token。先彙總到提問層級，避免多個模型步驟增加提問次數。
+以下 SQL 依帳號與模型統計提問次數與已回報 token。同一提問在各模型內只計一次，跨模型的提問次數不可直接相加。
 
 ```sql
 WITH per_question AS (
-    SELECT q.user_id, q.cid, q.question_id, SUM(s.total_tokens) AS tokens
+    SELECT q.user_id, q.cid, q.question_id, COALESCE(s.model, p.model, '') AS model,
+           SUM(s.total_tokens) AS tokens
     FROM usage_questions q
     LEFT JOIN usage_prompts p USING (cid, question_id)
     LEFT JOIN usage_steps s ON s.cid = p.cid AND s.prompt_id = p.prompt_id
     WHERE q.user_id IS NOT NULL
-    GROUP BY q.user_id, q.cid, q.question_id
+    GROUP BY q.user_id, q.cid, q.question_id, COALESCE(s.model, p.model, '')
 )
-SELECT user_id, COUNT(*) AS questions, SUM(tokens) AS reported_tokens
-FROM per_question GROUP BY user_id;
+SELECT user_id, model, COUNT(*) AS questions, SUM(tokens) AS reported_tokens
+FROM per_question GROUP BY user_id, model;
 ```
 
 舊案件展開或再次查案時會讀取仍保存在 OpenCode 的歷史。舊提問沿用資料庫的登入名稱，缺少的 Gitea ID 和時間保留為 NULL。無法唯一對應提問的歷史用量仍列入案件總和。

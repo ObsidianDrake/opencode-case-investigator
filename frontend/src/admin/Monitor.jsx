@@ -4,6 +4,12 @@ import MonitorDateRange from './MonitorDateRange';
 import { createPortal } from 'react-dom';
 import { histogram, median, formatTokens, formatMinutes } from './monitorDistribution';
 import './monitor.css';
+import MonitorFlow, { ActiveList, Icon, useLiveMonitor } from './MonitorFlow';
+import MonitorSummary from './MonitorSummary';
+import { flowGroups, historyLabel, historyScope } from './monitorFlow';
+
+const emptyLive = {active:[],sites:[]};
+const views = {live:'系統監測', cases:'案件紀錄', analysis:'用量分析'};
 
 const fmt = n => n.toLocaleString('zh-TW');
 const dimensions = { user: '使用者', program: '程式', cid: '案件' };
@@ -230,11 +236,14 @@ function Overview({ rows, cases, data, metric, setMetric }) {
   </section>;
 }
 
-function Dashboard({ data, rankLimit, setRankLimit, reload, metric, setMetric }) {
+function Dashboard({ data, rankLimit, setRankLimit, reload, metric, setMetric, view, setView, flow }) {
   const [bucket,setBucket] = useState(null);
   const [rankOrder,setRankOrder] = useState(() => Object.keys(dimensions));
   const tab = rankOrder[0];
   const [filter,setFilter] = useState(null), [page,setPage] = useState(0);
+  useEffect(()=>{
+    if (view==='live') { setBucket(null); setFilter(null); setPage(0); }
+  },[view]);
   const selectTime = value => { setBucket(value); setPage(0); };
   const selectEntity = value => { setFilter(value); setPage(0); };
   const matches = r => !filter || dimensionKey(r,filter.type)===filter.key;
@@ -268,16 +277,26 @@ function Dashboard({ data, rankLimit, setRankLimit, reload, metric, setMetric })
     card.style.setProperty('--my', (e.clientY-rect.top)+'px');
   }
   return <>
-    {(bucket!=null || filter) && <div className="mon-scope">
+    {view!=='live' && (bucket!=null || filter) && <div className="mon-scope">
       {bucket!=null && <button onClick={()=>selectTime(null)}>{(data.step===3600?timeFormat:dateFormat).format(stamp(data.start+bucket*data.step))} ×</button>}
       {filter && <button onClick={()=>selectEntity(null)}>{dimensions[filter.type]} · {filter.label} ×</button>}
     </div>}
     <div className="mon-grid" onPointerMove={glow}>
-      <section className="mon-card mon-hero"><div className="mon-line"><h2>Token 用量趨勢</h2><div className="mon-legend">━ Token　<i>▮ 提問次數</i></div></div>
+      {view!=='cases' && <section className="mon-card mon-hero"><div className="mon-line"><h2>Token 用量趨勢</h2><div className="mon-legend">━ Token　<i>▮ 提問次數</i></div></div>
+        {view==='live' && flow.names.length>1 && <label className="flow-history">歷史用量
+          <select value={flow.model} onChange={e=>flow.setWanted(e.target.value)}>
+            {flow.names.map(m=><option key={m} value={m}>{historyLabel(m)}</option>)}</select></label>}
         <div className="mon-total">{unknown?'—':fmt(total)} <small>tokens</small></div>
         {partial && <small>資料未完整 · 僅計已回報用量</small>}
-        <Trend data={data} rows={data.rows.filter(matches)} bucket={bucket} select={selectTime}/>
-      </section>
+        <Trend data={data} rows={data.rows.filter(matches)} bucket={bucket}
+          select={value=>{selectTime(value); if (view==='live') setView('analysis');}}/>
+      </section>}
+      {view==='live' && <section className="mon-card">
+        <div className="mon-line"><h2>進行中案件</h2><small>{flow.live ? flow.groups.active.length+' 件' : '—'}</small></div>
+        {flow.live ? <ActiveList rows={flow.groups.active} filtered={flow.groups.filtered} onClear={()=>flow.setSite('')}/>
+          : <p>{flow.error || '正在載入…'}</p>}
+      </section>}
+      {view==='analysis' && <>
       <section className="mon-card mon-rank-card"><div className="mon-line"><h2>用量排行</h2><label className="mon-rank-limit">前
           <input type="number" min="1" step="1" aria-label="顯示前幾名" defaultValue={rankLimit}
             onChange={e => {
@@ -308,7 +327,8 @@ function Dashboard({ data, rankLimit, setRankLimit, reload, metric, setMetric })
       </section>
       <Overview {...{rows,cases,data,metric,setMetric}}/>
       <CaseOutcomes counts={counts} total={cases.length}/>
-      <section className="mon-card mon-wide"><div className="mon-line"><h2>案件明細</h2><small>{details.length} / {cases.length} 件</small></div>
+      </>}
+      {view!=='live' && <section className="mon-card mon-wide"><div className="mon-line"><h2>案件明細</h2><small>{details.length} / {cases.length} 件</small></div>
         <div className="mon-detail-tools">
           <label>搜尋明細<input type="search" placeholder="案件編號、標題、程式或提問者" value={search}
             onChange={e=>{setSearch(e.target.value);setPage(0);}} /></label>
@@ -327,7 +347,7 @@ function Dashboard({ data, rankLimit, setRankLimit, reload, metric, setMetric })
               aria-label={'刪除案件 #'+c.key+' 的用量'}>刪除</button>}</td></tr>)}</tbody></table>
         {!details.length && <p>{cases.length ? '沒有符合條件的案件。' : '此範圍沒有案件。'}</p>}
         {pages>1 && <div className="mon-pages"><button disabled={!page} onClick={()=>setPage(page-1)}>上一頁</button> {page+1} / {pages} <button disabled={page+1===pages} onClick={()=>setPage(page+1)}>下一頁</button></div>}
-      </section>
+      </section>}
     </div>
     {deleteCaseId !== null && <DeleteUsageDialog caseId={deleteCaseId} onDismiss={()=>setDeleteCaseId(null)} onDeleted={()=>{setDeleteCaseId(null);reload();}}/>}
     {data.undated_tokens>0 && <p className="mon-note">歷史用量中有 {fmt(data.undated_tokens)} tokens 無法對應提問時間，未列入本頁區間統計。</p>}
@@ -357,6 +377,10 @@ function CircleLoader({ active, ready, label }) {
 }
 
 export default function Monitor({ inlineLoading, headingDetails, headingActions }) {
+  const [view,setView]=useState('live');
+  const [site,setSite]=useState(''), [wanted,setWanted]=useState(null);
+  const [paused,setPaused]=useState(false);
+  const [completed,updateReport]=useState(0);
   const [metric,setMetric] = useState('time');
   const [rankLimit,setRankLimit] = useState(5);
   const [requestedPeriod,setRequestedPeriod]=useState(null);
@@ -365,6 +389,13 @@ export default function Monitor({ inlineLoading, headingDetails, headingActions 
   const [bounds,setBounds]=useState(null);
   const [dates,setDates]=useState(null), [appliedDates,setAppliedDates]=useState(null);
   const [revision,refresh]=useState(0), [data,setData]=useState(null), [error,setError]=useState('');
+  const {live,error:liveError}=useLiveMonitor(revision,paused,()=>{
+    if (period!=='custom' || appliedDates) updateReport(n=>n+1);
+  });
+  const groups=flowGroups(live || emptyLive,site);
+  const scope=historyScope(data?.rows || [],site,wanted,live || emptyLive);
+  const flow={groups,live,site,setSite,paused,error:liveError,onDay,model:scope.model,names:scope.names,setWanted,revision,completed};
+  const scopedData=data && {...data,rows:scope.rows,undated_tokens:site ? 0 : data.undated_by_model[scope.model] || 0};
   const [loading,setLoading]=useState(true);
   const [showLoader,setShowLoader]=useState(false);
   const choosingDates = period==='custom' && !appliedDates;
@@ -400,7 +431,17 @@ export default function Monitor({ inlineLoading, headingDetails, headingActions 
       if (!controller.signal.aborted) {setLoading(false);setShowLoader(false);}
     });
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[requestedPeriod,appliedDates,revision,choosingDates]);
+  },[requestedPeriod,appliedDates,revision,choosingDates,completed]);
+  function onDay(day, name) {
+    const range={from:day,to:day};
+    setWanted(name);
+    setView('cases');
+    setRequestedPeriod('custom');
+    setDates(range);
+    setAppliedDates(range);
+    setBounds(null);
+    setData(null);
+  }
   function choosePeriod(next) {
     if (requestedPeriod===next && next!=='custom') return;
     setRequestedPeriod(next);
@@ -434,6 +475,25 @@ export default function Monitor({ inlineLoading, headingDetails, headingActions 
           重新整理
         </button>
     </>, headingActions)}
+    <div className="flow-toolbar">
+      <div className="flow-switch" role="group" aria-label="監測頁面">
+        {Object.entries(views).map(([key,label])=>
+          <button key={key} aria-pressed={view===key} onClick={()=>setView(key)}>{label}</button>)}
+      </div>
+      {period==='custom' && !bounds && appliedDates && <small>{appliedDates.from}</small>}
+      <div className="flow-filters">
+        {view!=='live' && scope.names.length>1 ? <label>歷史用量<select value={scope.model} onChange={e=>setWanted(e.target.value)}>
+          {scope.names.map(m=><option key={m} value={m}>{historyLabel(m)}</option>)}</select></label>
+          : scope.names.length>0 && <small title={historyLabel(scope.model)}>歷史用量 · {historyLabel(scope.model)}</small>}
+        {(live?.sites.length>1 || site) && <select aria-label="執行主機" value={site} onChange={e=>setSite(e.target.value)}>
+          <option value="">全部主機</option>
+          {live?.sites.map(h=><option key={h.name}>{h.name}</option>)}
+        </select>}
+        <button aria-pressed={paused} onClick={()=>setPaused(!paused)} title="控制即時流向更新">
+          <Icon name={paused?'resume':'pause'} size={15}/>{paused?'繼續更新':'暫停更新'}
+        </button>
+      </div>
+    </div>
     {period==='custom' && bounds?.from && <MonitorDateRange bounds={bounds} dates={dates}
       onChange={next=>{setDates(next);setError('');}}
       onApply={()=>{
@@ -443,8 +503,15 @@ export default function Monitor({ inlineLoading, headingDetails, headingActions 
       }}/>}
     {error && <p role="alert">{showReport && data ? '更新失敗，顯示上次載入的資料。' : ''}{error}</p>}
     {!error && !showReport && (!dates || dates.from===null) && <p role="status">{dates?'目前沒有已記錄日期的提問。':'正在讀取可用日期…'}</p>}
-    {showReport && data && <div aria-busy={loading} inert={loading || Boolean(error)}>
-      <Dashboard key={data.viewKey} metric={metric} setMetric={setMetric} data={data} rankLimit={rankLimit} setRankLimit={setRankLimit} reload={reload}/>
+    {showReport && data && <div aria-busy={loading}>
+      {view==='live' && <>
+        <MonitorSummary data={scopedData} groups={groups} ready={!!live}
+          onAnalysis={key=>{setMetric(key); setView('analysis');}}/>
+        <MonitorFlow {...flow}/>
+      </>}
+      <Dashboard key={JSON.stringify([data.viewKey,site,scope.model])}
+        {...{metric,setMetric,rankLimit,setRankLimit,reload,view,setView}}
+        data={scopedData} flow={flow}/>
     </div>}
     {inlineLoading
       ? showReport && !data && showLoader && !error && <div className="mon-inline-load mon-loader-content" role="status">

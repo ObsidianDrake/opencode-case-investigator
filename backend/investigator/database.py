@@ -89,6 +89,19 @@ def init_database(app, config):
                 if not match:
                     raise ValueError("Unrecognized local site default in cases.sqlite")
                 local_key = match.group(1)
+            # Migrate in the same transaction as the site key. A deleted case
+            # may already have lost its site, so never assume the local host.
+            if "site" not in {c[1] for c in db.execute("PRAGMA table_info(usage_questions)")}:
+                db.execute("ALTER TABLE usage_questions ADD COLUMN site TEXT")
+                db.execute("""UPDATE usage_questions SET site=(
+                              SELECT site FROM cases WHERE id=usage_questions.cid)""")
+            if "model" not in {c[1] for c in db.execute("PRAGMA table_info(usage_prompts)")}:
+                db.execute("ALTER TABLE usage_prompts ADD COLUMN model TEXT")
+            step_columns = {c[1] for c in db.execute("PRAGMA table_info(usage_steps)")}
+            if "model" not in step_columns:
+                db.execute("ALTER TABLE usage_steps ADD COLUMN model TEXT")
+            if "output_tokens" not in step_columns:
+                db.execute("ALTER TABLE usage_steps ADD COLUMN output_tokens INTEGER")
             config.configure_sites(local_key)
             previous_model = db.execute("SELECT value FROM service_settings WHERE name='investigation_model'").fetchone()
             if previous_model:

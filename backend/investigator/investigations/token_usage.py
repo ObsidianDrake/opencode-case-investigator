@@ -3,12 +3,13 @@
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage_questions (
     cid INTEGER NOT NULL, question_id INTEGER NOT NULL, user_id INTEGER, login TEXT NOT NULL,
-    program TEXT, asked_at INTEGER, PRIMARY KEY (cid, question_id));
+    program TEXT, asked_at INTEGER, site TEXT, PRIMARY KEY (cid, question_id));
 CREATE TABLE IF NOT EXISTS usage_prompts (
-    cid INTEGER NOT NULL, prompt_id TEXT NOT NULL, question_id INTEGER NOT NULL, elapsed_ms INTEGER,
+    cid INTEGER NOT NULL, prompt_id TEXT NOT NULL, question_id INTEGER NOT NULL, elapsed_ms INTEGER, model TEXT,
     PRIMARY KEY (cid, prompt_id));
 CREATE TABLE IF NOT EXISTS usage_steps (
     cid INTEGER NOT NULL, assistant_id TEXT NOT NULL, prompt_id TEXT, total_tokens INTEGER, completed INTEGER NOT NULL,
+    model TEXT, output_tokens INTEGER,
     PRIMARY KEY (cid, assistant_id));
 CREATE INDEX IF NOT EXISTS usage_question_time ON usage_questions(asked_at);
 CREATE INDEX IF NOT EXISTS usage_prompt_question ON usage_prompts(cid, question_id);
@@ -17,9 +18,9 @@ CREATE INDEX IF NOT EXISTS usage_step_prompt ON usage_steps(cid, prompt_id);
 
 
 def add_question(db, cid, question_id, user, program):
-    db.execute("""INSERT INTO usage_questions(cid, question_id, user_id, login, program, asked_at)
-                  VALUES (?, ?, ?, ?, ?, strftime('%s','now'))""",
-               (cid, question_id, user["id"], user["login"], program))
+    db.execute("""INSERT INTO usage_questions(cid, question_id, user_id, login, program, asked_at, site)
+                  VALUES (?, ?, ?, ?, ?, strftime('%s','now'), (SELECT site FROM cases WHERE id=?))""",
+               (cid, question_id, user["id"], user["login"], program, cid))
 
 
 def token_total(tokens):
@@ -39,6 +40,13 @@ def token_total(tokens):
     return None
 
 
+def model_name(info):
+    provider, model = info.get("providerID"), info.get("modelID")
+    if not isinstance(model, str) or not model.strip():
+        return None
+    return f"{provider}/{model}" if isinstance(provider, str) and provider else model
+
+
 def store_steps(db, cid, history):
     rows = []
     for item in history:
@@ -46,14 +54,38 @@ def store_steps(db, cid, history):
         if info.get("role") != "assistant" or not info.get("id"):
             continue
         complete = bool((info.get("time") or {}).get("completed"))
-        rows.append((cid, info["id"], info.get("parentID"), token_total(info.get("tokens")), complete))
-    db.executemany("""INSERT INTO usage_steps(cid, assistant_id, prompt_id, total_tokens, completed)
-                      VALUES (?, ?, ?, ?, ?)
-                      ON CONFLICT(cid, assistant_id) DO UPDATE SET
-                      total_tokens=excluded.total_tokens, completed=excluded.completed
-                      WHERE excluded.total_tokens IS NOT NULL
-                      AND (usage_steps.total_tokens IS NULL OR excluded.completed > usage_steps.completed
-                           OR (excluded.completed = usage_steps.completed AND excluded.total_tokens > usage_steps.total_tokens))""", rows)
+        tokens = info.get("tokens")
+        output = tokens.get("output") if isinstance(tokens, dict) else None
+        if type(output) is not int or not 0 <= output < 2**63:
+            output = None
+        rows.append((cid, info["id"], info.get("parentID"), token_total(tokens), complete,
+                     model_name(info), output))
+    # History can fill in a model or output count even if the total is
+    # unchanged. Never let a late partial snapshot replace a finished step.
+    db.executemany("""
+        INSERT INTO usage_steps(cid, assistant_id, prompt_id, total_tokens, completed, model, output_tokens)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cid, assistant_id) DO UPDATE SET
+          prompt_id=COALESCE(usage_steps.prompt_id, excluded.prompt_id),
+          model=COALESCE(usage_steps.model, excluded.model),
+          total_tokens=CASE WHEN excluded.total_tokens IS NOT NULL AND
+              (usage_steps.total_tokens IS NULL OR excluded.completed > usage_steps.completed
+               OR (excluded.completed = usage_steps.completed AND excluded.total_tokens > usage_steps.total_tokens))
+              THEN excluded.total_tokens ELSE usage_steps.total_tokens END,
+          completed=CASE WHEN excluded.total_tokens IS NOT NULL
+              THEN MAX(usage_steps.completed, excluded.completed) ELSE usage_steps.completed END,
+          output_tokens=CASE WHEN excluded.output_tokens IS NOT NULL AND
+              (usage_steps.output_tokens IS NULL OR excluded.completed > usage_steps.completed
+               OR (excluded.completed = usage_steps.completed AND excluded.output_tokens > usage_steps.output_tokens))
+              THEN excluded.output_tokens ELSE usage_steps.output_tokens END
+        WHERE (usage_steps.model IS NULL AND excluded.model IS NOT NULL)
+           OR (usage_steps.prompt_id IS NULL AND excluded.prompt_id IS NOT NULL)
+           OR (excluded.total_tokens IS NOT NULL AND usage_steps.total_tokens IS NULL)
+           OR (excluded.output_tokens IS NOT NULL AND usage_steps.output_tokens IS NULL)
+           OR excluded.completed > usage_steps.completed
+           OR (excluded.completed = usage_steps.completed AND
+               (excluded.total_tokens > usage_steps.total_tokens OR excluded.output_tokens > usage_steps.output_tokens))
+    """, rows)
 
 
 def match_history_prompts(db, case, history, continuation):

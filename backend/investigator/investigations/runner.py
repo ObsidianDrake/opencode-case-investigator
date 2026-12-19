@@ -58,6 +58,7 @@ def build_prompt(row, message, skills, queries, resume):
 
 def send_until_complete(row, question_id, payload, active, resume):
     cid = row["id"]
+    model = token_usage.model_name(payload.get("model", {}))
     while True:
         with active["lock"]:
             if active["stopped"].is_set():
@@ -65,10 +66,12 @@ def send_until_complete(row, question_id, payload, active, resume):
             timestamp = ((time.time_ns() // 1_000_000) << 12) & 0xffffffffffff
             message_id = "msg_%012x%s" % (timestamp, uuid.uuid4().hex[:14])
             with db():
-                db().execute("INSERT INTO usage_prompts(cid,prompt_id,question_id) VALUES (?, ?, ?)", (cid, message_id, question_id))
+                db().execute("""INSERT INTO usage_prompts(cid,prompt_id,question_id,model)
+                                VALUES (?, ?, ?, ?)""", (cid, message_id, question_id, model))
                 db().execute("UPDATE cases SET usage_revision=usage_revision+1 WHERE id=?", (cid,))
                 active["usage_revision"] = case(cid)["usage_revision"]
             active["message_id"] = payload["messageID"] = message_id
+            active["dispatch"] = (message_id, time.monotonic())
             active["sending"] = True
         try:
             started = time.monotonic_ns()
