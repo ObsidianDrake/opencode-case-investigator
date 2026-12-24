@@ -6,6 +6,7 @@ import RenameCase from './RenameCase';
 import Reinvestigate from './Reinvestigate';
 import { caseTitle, caseSubtitle } from './caseTitles';
 
+const menuWidth = 208;
 const menuHeight = 140;
 
 function CaseMenu({ menu, busy, item, choose, onError, id }) {
@@ -31,14 +32,14 @@ function CaseMenu({ menu, busy, item, choose, onError, id }) {
 
   const collapsed = { width: menu.width, height: menu.height, borderRadius: 12 };
   return <motion.div id={id} className="case-menu" data-up={menu.up}
-    role="group" aria-label="對話動作" inert={!present}
-    style={{ right: menu.right, ...menu.anchor }} initial={collapsed}
-    animate={{ width: 208, height: menuHeight, borderRadius: 15 }} exit={collapsed}
+    role="group" aria-label={'對話動作 #' + item.id} inert={!present}
+    style={menu.anchor} initial={collapsed}
+    animate={{ width: menuWidth, height: menuHeight, borderRadius: 15 }} exit={collapsed}
     transition={{ duration: reduced ? 0 : 0.3, ease: [0.22, 1, 0.28, 1] }}>
     <motion.div className="case-menu-options" initial={{ opacity: 0 }}
       animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       transition={{ duration: reduced ? 0 : 0.09, delay: present && !reduced ? 0.1 : 0 }}>
-      <span aria-hidden="true" className="case-menu-label">案件操作</span>
+      <span aria-hidden="true" className="case-menu-label">案件操作 #{item.id}</span>
       <button type="button" disabled={busy} onClick={() => choose('reinvestigate')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12m0-6h4c6 0 2-6 6-6h2m-12 6h4c6 0 2 6 6 6h2"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="20" cy="6" r="2"/><circle cx="20" cy="18" r="2"/></svg>
         使用其他模型重新調查
@@ -87,10 +88,18 @@ export default function CaseActions({ item, busy, onAction, onError }) {
   function toggle() {
     if (menu) { setMenu(null); return; }
     const rect = trigger.current.getBoundingClientRect();
-    const up = rect.top + menuHeight > window.innerHeight - 6;
-    setMenu({ right: Math.min(window.innerWidth - rect.right, window.innerWidth - 212),
-      width: rect.width, height: rect.height, up,
-      anchor: up ? { bottom: window.innerHeight - rect.bottom } : { top: rect.top } });
+    const row = trigger.current.closest('.case-row')?.getBoundingClientRect();
+    const besideRow = row && row.right + 8 + menuWidth <= window.innerWidth - 4;
+    const horizontal = besideRow ? { left: row.right + 8 }
+      : { right: Math.min(window.innerWidth - rect.right, window.innerWidth - menuWidth - 4) };
+    // On narrow screens keep the selected row visible above or below the menu.
+    const stacked = row && !besideRow;
+    const top = stacked ? row.bottom + 4 : rect.top;
+    const bottom = window.innerHeight - (stacked ? row.top - 4 : rect.bottom);
+    const up = top + menuHeight > window.innerHeight - 6 && bottom < top;
+    const limit = window.innerHeight - menuHeight - 6;
+    const vertical = up ? { bottom: Math.min(bottom, limit) } : { top: Math.min(top, limit) };
+    setMenu({ width: rect.width, height: rect.height, up, anchor: { ...horizontal, ...vertical } });
   }
 
   function choose(type) {
@@ -101,7 +110,7 @@ export default function CaseActions({ item, busy, onAction, onError }) {
 
   return <>
     <button className="case-actions" type="button" ref={trigger}
-      aria-label={'對話動作：' + (caseSubtitle(item) || caseTitle(item))} title="對話動作"
+      aria-label={'對話動作：' + (caseSubtitle(item) || caseTitle(item)) + ' #' + item.id} title={'案件操作 #' + item.id}
       disabled={busy} aria-expanded={!!menu} aria-controls={menu ? id : undefined}
       onClick={toggle}><span aria-hidden="true">⋯</span></button>
     <AnimatePresence>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CaseActions from './CaseActions';
 import chipIcon from '../../assets/chip-notch.svg';
 import PanelToggle from '../shared/PanelToggle';
@@ -10,11 +10,19 @@ export default function CaseSidebar({ cases, threadId, loadingCase, inThread, bu
   const [query, setQuery] = useState('');
   const [feedbackFilter, setFeedbackFilter] = useState('');
   const searchInput = useRef(null);
+  const currentLink = useRef(null);
+  const currentId = inThread ? threadId : null;
   const filter = query.trim().toLocaleLowerCase();
   const visible = useMemo(() => cases.filter(c =>
     (!feedbackFilter || (c.feedback ?? 'unrated') === feedbackFilter) &&
     [c.program, caseTitle(c), caseSubtitle(c)].some(v => v.toLocaleLowerCase().includes(filter))
   ), [cases, filter, feedbackFilter]);
+
+  // Keep the current case in view on navigation, without resetting manual scroll on refresh.
+  useLayoutEffect(() => {
+    if (open) currentLink.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [open, currentId, filter, feedbackFilter]);
+
   return <aside className="case-panel">
     {open && <div className="intake-brand">
       <img className="brandmark" src={chipIcon} alt="" />DRC查案Agent
@@ -48,7 +56,8 @@ export default function CaseSidebar({ cases, threadId, loadingCase, inThread, bu
       {visible.map(c => (
         <div className="case-row" key={c.id}>
           <a className="case-link" href={busy ? undefined : '?case=' + encodeURIComponent(c.sid)}
-            aria-disabled={busy || undefined} aria-current={inThread && threadId === c.id}
+            ref={currentId === c.id ? currentLink : null}
+            aria-disabled={busy || undefined} aria-current={currentId === c.id}
             aria-busy={loadingCase === c.id} onClick={event => {
               if (busy || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
               event.preventDefault();

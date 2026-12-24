@@ -199,10 +199,14 @@
   padding:10px 40px 10px 12px; border:1px solid transparent; border-radius:8px;
   background:color-mix(in srgb,var(--panel) 90%,var(--muted)); color:var(--ink); text-decoration:none;
 }
-#workspace #cases .case-row:hover .case-link, #workspace #cases .case-link:focus-visible {
+#workspace #cases .case-row:where(:hover) .case-link, #workspace #cases .case-link:focus-visible {
   background:color-mix(in srgb,var(--panel) 82%,var(--muted));
 }
-#workspace #cases .case-link[aria-current=true] { border-color:color-mix(in srgb,var(--panel) 40%,var(--line)); }
+#workspace #cases .case-link[aria-current=true] {
+  background:var(--hover); border-color:color-mix(in srgb,var(--brick) 58%,var(--line));
+  box-shadow:inset 4px 0 var(--brick);
+}
+#cases .case-link[aria-current=true] strong { color:var(--brick); }
 #cases .case-link:focus-visible { outline:2px solid var(--brick); outline-offset:-2px; }
 #cases .case-link strong, #cases .case-link span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #cases .case-link span { font:normal 12px/1.35 system-ui,sans-serif; color:var(--muted); }
@@ -222,8 +226,9 @@
   display: grid; place-items: center; padding: 0; margin: 0;
   opacity: 0; pointer-events: none; font:18px/1 system-ui;
 }
-.case-row:hover .case-actions, .case-row:has(:focus-visible) .case-actions,
+.case-link[aria-current=true] + .case-actions, .case-row:hover .case-actions, .case-row:has(:focus-visible) .case-actions,
 .case-actions[aria-expanded=true] { opacity: 1; pointer-events: auto; }
+.case-link[aria-current=true] + .case-actions { color:var(--brick); border-color:var(--brick); }
 @media (hover: none) and (pointer: coarse) {
   .case-row .case-actions { opacity: 1; pointer-events: auto; }
 }
