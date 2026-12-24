@@ -95,7 +95,7 @@
   padding:clamp(12px, 1.6vw, 24px);
 }
 #thread .thread-heading {
-  padding:10px 48px 10px 14px; border-bottom:1px solid var(--line);
+  padding:10px 6px 10px 14px; border-bottom:1px solid var(--line);
 }
 #thread .hero, #thread .compact-title { background:none; border:0; padding:0; }
 #thread .section-label { letter-spacing:.04em; }
@@ -103,7 +103,6 @@
 #thread .thread-heading h1 { font:650 clamp(20px, 2vw, 30px)/1.25 system-ui,sans-serif; }
 #thread .thread-heading .compact-title { font-size:18px; }
 #thread #subtitle { color:var(--ink); }
-#thread .heading-toggle { right:6px; top:10px; width:32px; height:32px; padding:0; border-radius:8px; }
 #thread #messages { padding:8px 12px; scrollbar-color:var(--line) transparent; }
 #thread .message-body { border-radius:12px; background:var(--sheet); }
 #thread .human .message-body { border-color:var(--line); background:var(--hover); }

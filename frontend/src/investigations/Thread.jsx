@@ -201,10 +201,17 @@ export default function Thread({ draftKey, outgoing, thread, actions, related, o
         <p id="meta">建立者：{thread.author || '未記錄'} · 本案總用量：{usage?.total == null ? '尚無用量紀錄' :
           usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.model && thread.model + ' · '}{thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
       </Hero> : <h1 className="compact-title" title={caseSubtitle(thread) || caseTitle(thread)}>{caseSubtitle(thread) || caseTitle(thread)}</h1>}
-      <CaseFeedback compact={!heroOpen} value={pendingFeedback === undefined ? feedback : pendingFeedback}
-        saving={pendingFeedback !== undefined} busy={busy} onSave={canRate ? saveFeedback : undefined} />
-      {actions}
-      <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
+      <div className="thread-controls">
+        <CaseFeedback compact={!heroOpen} value={pendingFeedback === undefined ? feedback : pendingFeedback}
+          saving={pendingFeedback !== undefined} busy={busy} onSave={canRate ? saveFeedback : undefined} />
+        {actions}
+        <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen}
+          onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+            <path d={heroOpen ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+        </button>
+      </div>
     </div>
     <div className="conversation">
     {related.length > 0 && <nav className="related-cases" aria-label="關聯案件">
