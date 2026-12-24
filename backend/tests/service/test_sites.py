@@ -129,15 +129,21 @@ class SitesTests(ServiceFixture):
         self.user(admin=True)
         with patch("investigator.workspace.site_workspace.subprocess.run", side_effect=run_helper):
             self.assertEqual(self.api("GET", "me").json["sites"], ["main-lab", "Research Lab"])
-            self.assertEqual(self.api("PUT", "admin/model", json={"model": "local/model"}).status_code, 200)
-            self.assertEqual(self.api("PUT", "admin/model?site=Research+Lab",
-                                      json={"model": "worker/model"}).status_code, 200)
+            remote.return_value = {"providers": [{"id": "shared", "models": {"fast": {}, "deep": {}}}]}
+            options = dict(model="shared/fast", models=[dict(id="shared/fast"), dict(id="shared/deep")])
+            self.assertEqual(self.api("PUT", "admin/model", json=options).status_code, 200)
+            self.assertEqual(remote.call_args.args[1], "agent/config/providers")
+            remote.reset_mock()
             self.assertEqual(self.api("POST", "programs", json=dict(name="demo", program_path=str(self.program_file))).status_code, 204)
             self.user()
             form = dict(program="demo", text="查案", folder=str(self.run))
             for invalid in ("", "other", "http://unknown"):
                 self.assertEqual(self.api("POST", "cases", data=dict(form, site=invalid)).status_code, 400)
             form["site"] = "Research Lab"
+            denied = self.api("POST", "cases", data=dict(form, model="unavailable/model"))
+            self.assertEqual(denied.status_code, 400)
+            remote.assert_not_called()
+            form["model"] = "shared/deep"
             self.run.chmod(0o750)
             (self.run / "job.log").write_text("site-b evidence")
             remote.side_effect = [dict(id="ses_remote"), {"parts":[{"type":"text","text":"done"}]},
@@ -148,6 +154,7 @@ class SitesTests(ServiceFixture):
                 created = self.api("POST", "cases", data=dict(form, image=[image, second]))
             self.assertEqual(created.status_code, 201)
             self.assertEqual(created.json["site"], "Research Lab")
+            self.assertEqual(created.json["model"], "shared/deep")
             env["SSH_SITES"]["remote-lab"]["name"] = "New Lab"
             self.client = create_app(env).test_client()
             self.user()
@@ -156,7 +163,7 @@ class SitesTests(ServiceFixture):
             with patch("investigator.investigations.runner.write_image", side_effect=AssertionError("used local attachment folder")):
                 self.assertEqual(self.api("POST", case + "/turn").status_code, 204)
             payload = remote.call_args_list[1].args[2]
-            self.assertEqual(payload["model"], {"providerID": "worker", "modelID": "model"})
+            self.assertEqual(payload["model"], {"providerID": "shared", "modelID": "deep"})
             parts = payload["parts"]
             self.assertIn("site-b evidence", parts[0]["text"])
             attachment = Path(parts[1]["text"].splitlines()[-1])

@@ -1,3 +1,4 @@
+import logging
 import re
 import secrets
 import sqlite3
@@ -12,7 +13,8 @@ CASES_TABLE = """CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY AUTOINC
     folder TEXT, summary TEXT, revision TEXT, sid TEXT, evidence TEXT, workspace TEXT, session_title TEXT, session_directory TEXT);"""
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS service_settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS site_models(site TEXT PRIMARY KEY, model TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS model_settings(
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), model TEXT NOT NULL, options TEXT);
 CREATE TABLE IF NOT EXISTS repository_sessions(
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, access_token TEXT NOT NULL, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS programs(name TEXT PRIMARY KEY, repo TEXT, branch TEXT, entry TEXT);
@@ -28,6 +30,30 @@ CREATE TABLE IF NOT EXISTS message_images (
     PRIMARY KEY(message_id, position));
 CREATE INDEX IF NOT EXISTS thread ON messages(cid,id);
 """
+
+
+def migrate_model_settings(conn, config):
+    """Import one saved policy. Combining host lists could re-enable a removed model."""
+    if conn.execute("SELECT 1 FROM model_settings").fetchone():
+        return
+    columns = {item[1] for item in conn.execute("PRAGMA table_info(site_models)")}
+    if columns:
+        # Preserve both versions of the old table unchanged for rollback.
+        sql = ("SELECT site,model,options FROM site_models" if "options" in columns else
+               "SELECT site,model,NULL FROM site_models")
+        saved = {site: (model, options) for site, model, options in conn.execute(sql)}
+        # Configured sites are ordered local first. Prefer an explicit list over a lone default.
+        sites = [site for site in config.sites if site in saved]
+        if sites:
+            chosen = next((site for site in sites if saved[site][1]), sites[0])
+            if any(saved[site] != saved[chosen] for site in sites):
+                logging.getLogger(__name__).warning(
+                    "Different legacy model settings found. Using shared settings from site=%s",
+                    config.sites[chosen]["name"])
+            conn.execute("INSERT INTO model_settings VALUES(1,?,?)", saved[chosen])
+            return
+    conn.execute("""INSERT INTO model_settings(singleton,model)
+                    SELECT 1,value FROM service_settings WHERE name='investigation_model'""")
 
 
 def init_database(app, config):
@@ -105,14 +131,8 @@ def init_database(app, config):
                 db.execute("ALTER TABLE usage_steps ADD COLUMN model TEXT")
             if "output_tokens" not in step_columns:
                 db.execute("ALTER TABLE usage_steps ADD COLUMN output_tokens INTEGER")
-            if "options" not in {c[1] for c in db.execute("PRAGMA table_info(site_models)")}:
-                db.execute("ALTER TABLE site_models ADD COLUMN options TEXT")
             config.configure_sites(local_key)
-            previous_model = db.execute("SELECT value FROM service_settings WHERE name='investigation_model'").fetchone()
-            if previous_model:
-                db.executemany("INSERT OR IGNORE INTO site_models(site,model) VALUES(?,?)",
-                               [(site, previous_model[0]) for site in config.sites])
-                db.execute("DELETE FROM service_settings WHERE name='investigation_model'")
+            migrate_model_settings(db, config)
             program_columns = {c[1] for c in db.execute("PRAGMA table_info(programs)")}
             if "program_path" not in program_columns:
                 db.execute("ALTER TABLE programs ADD COLUMN program_path TEXT NOT NULL DEFAULT ''")

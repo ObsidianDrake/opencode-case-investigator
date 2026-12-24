@@ -21,6 +21,15 @@
 .model-choice .glide-select__tag { color:#e0d2e9; font-size:12px; }
 .model-columns p { color:var(--muted); }
 .model-columns #model-form p, .agent-settings > p { font-size:14px; }
-.model-columns .agent-document { margin-top:18px; padding-top:16px; border-top:1px solid var(--edge); height:clamp(240px,42vh,550px); overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin; }
+.model-columns .agent-document { padding-top:16px; height:clamp(240px,42vh,550px); overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin; }
 .agent-document .markdown p { color:var(--ink); }
 .model-columns [role=status] { color:var(--amber); }
+.model-heading-row { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+.model-columns .model-heading-row .host-refresh { position:static; }
+.model-columns .agent-settings h2 { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:36px; }
+.agent-settings .host-bar { gap:10px; }
+@media (max-width:480px) {
+  .model-columns :is(#model-form,.agent-settings) { padding:16px; }
+  .agent-settings .host-label { position:absolute; clip-path:inset(50%); }
+  .agent-settings .host-tab { padding-inline:10px; }
+}

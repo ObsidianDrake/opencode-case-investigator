@@ -31,8 +31,8 @@ opencode:
   # 必填，請先建立目錄，網站主機與本站 OpenCode 須以相同路徑掛載同一份資料
   workspace_root: "/shared/local/case-investigator"
   url: "http://127.0.0.1:4096"   # OpenCode Server
-  # model: "provider/model-id"     # 選填；model ID 本身可含斜線
-  # model_probes:                 # 選填，依 provider ID 設定首次回應探測
+  # model: "provider/model-id"     # 選填，所有執行主機共用的預設值，model ID 可含斜線
+  # model_probes:                 # 選填，依 provider ID 設定所有執行主機共用的探測網址
   #   provider:
   #     url: "https://gateway.example.invalid/v1/chat/completions"
   #     headers:
@@ -40,6 +40,7 @@ opencode:
   # username: "opencode"          # 啟用 Basic Auth 時填入
   # password: ""
   # 本機使用上面的 url，在網站主機處理檔案。啟用第二個站點後，報案時須選主機。
+  # 各站的 OpenCode URL 和工作區可不同，需提供相同的模型 ID 並連到共用的模型服務。
   # ssh_sites:
   #   remote:                    # 固定代號，供既有案件與程式索引定位站點
   #     name: "remote"            # 顯示名稱，省略時使用上方代號

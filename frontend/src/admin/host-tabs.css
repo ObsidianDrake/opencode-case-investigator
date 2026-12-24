@@ -5,7 +5,6 @@
 .host-tab { position:relative; display:grid; place-items:center; padding:0 16px; cursor:pointer;
   color:var(--muted); white-space:nowrap; font:600 15px/1.4 system-ui,sans-serif; }
 .host-tab[data-selected], .host-tab[data-hovered] { color:var(--ink); }
-.host-tab[data-disabled] { opacity:.5; cursor:default; }
 .host-tab[data-focus-visible] { outline:2px solid var(--amber); outline-offset:-4px; border-radius:6px; }
 .host-tab-indicator { position:absolute; bottom:0; left:10px; right:10px; height:3px; border-radius:4px; background:var(--mint); }
 .settings-page .host-refresh { position:absolute; top:8px; right:0; display:inline-flex; align-items:center; gap:8px;

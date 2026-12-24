@@ -13,7 +13,6 @@ from statistics import median
 from urllib.parse import urlsplit
 
 from .model_settings import model_choices
-from ..runtime import runtime
 
 logger = logging.getLogger(__name__)
 INTERVAL = 180
@@ -184,7 +183,7 @@ class ModelProbes:
                 return
             try:
                 with app.app_context():
-                    names = {item["id"] for site in runtime().sites for item in model_choices(site)[1]
+                    names = {item["id"] for item in model_choices()[1]
                              if item["id"].split("/", 1)[0] in self.targets}
                 delay = self._dispatch(names)
             except Exception:

@@ -51,8 +51,7 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
   const [program, setProgram] = useState(initial.program || '');
   const [site, setSite] = useState(initial.site || '');
   const [model, setModel] = useState(initial.model || '');
-  const host = sites.length === 1 ? sites[0] : site;
-  const [choices, reloadModels] = useModelChoices(host, intake && active);
+  const [choices, reloadModels] = useModelChoices(intake && active);
   const [invalidField, setInvalidField] = useState('');
   const [attachments, setAttachments] = useState([]);
   const files = useMemo(() => attachments.map(item => item.file), [attachments]);
@@ -186,7 +185,6 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
           chipColor="var(--sheet)" activeColor="var(--brick)" textColor="var(--ink)" activeTextColor="var(--on-action)"
           invalid={invalidField === 'site'} describedBy={invalidField === 'site' ? 'intake-site-error' : undefined}
           onChange={name => {
-            if (name !== site) { saveField('model', ''); setModel(''); }
             saveField('site', name); setSite(name); setInvalidField('');
           }} />
         {invalidField === 'site' && <p id="intake-site-error" role="alert">請選擇程式執行位置。</p>}
@@ -200,8 +198,8 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
             placeholder="/work/project/run_03" title="執行目錄絕對路徑（需可讀取與進入）" spellCheck={false} required />
         </span>
       </label>
-      {host && <ModelPicker data={choices} selected={model} retry={reloadModels} disabled={busy}
-        onSelect={id => { saveField('model', id); setModel(id); }} />}
+      <ModelPicker data={choices} selected={model} retry={reloadModels} disabled={busy}
+        onSelect={id => { saveField('model', id); setModel(id); }} />
       <label htmlFor="description">遇到什麼狀況 <small>文字或圖片擇一</small></label>
     </>}
     <div className="prompt-box">

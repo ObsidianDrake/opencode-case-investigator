@@ -84,7 +84,7 @@ class MonitorFlowTests(ServiceFixture):
             self.assertEqual(turn.result().status_code, 204)
         idle = self.api("GET", path).json
         self.assertFalse(idle["active"])
-        self.assertEqual(idle["sites"][0]["model"], "gateway/next")
+        self.assertEqual([site["model"] for site in idle["sites"]], ["gateway/next"] * 2)
         row, = self.api("GET", "admin/monitor").json["rows"]
         self.assertEqual((row["site"], row["model"], row["tokens"]), ("main-lab", "gateway/vendor/actual", 90))
 

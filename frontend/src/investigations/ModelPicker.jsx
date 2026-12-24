@@ -4,12 +4,12 @@ import './model-picker.css';
 
 const levels = ['尚無資料', '順暢', '正常', '繁忙', '非常繁忙', '極度繁忙'];
 
-export function useModelChoices(site, active) {
+export function useModelChoices(active) {
   const [result, setResult] = useState(null);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    if (!active || !site) {
+    if (!active) {
       setResult(null);
       return;
     }
@@ -20,21 +20,21 @@ export function useModelChoices(site, active) {
     async function refresh() {
       try {
         // This reads only the shared snapshot. Opening a form never starts a probe.
-        const data = await api('models?' + new URLSearchParams({ site }), { signal, cache: 'no-store' });
+        const data = await api('models', { signal, cache: 'no-store' });
         // A live default change must not switch the radio under an open draft.
         initialChoice ||= data.model;
-        if (!signal.aborted) setResult({ ...data, site, initialChoice });
+        if (!signal.aborted) setResult({ ...data, initialChoice });
       } catch (error) {
-        if (!signal.aborted) setResult({ site, error: error.message || '無法讀取模型。' });
+        if (!signal.aborted) setResult({ error: error.message || '無法讀取模型。' });
       } finally {
         if (!signal.aborted) timer = setTimeout(refresh, 30000);
       }
     }
     refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [site, active, revision]);
+  }, [active, revision]);
 
-  return [result?.site === site ? result : null, () => setRevision(n => n + 1)];
+  return [result, () => setRevision(n => n + 1)];
 }
 
 function estimate(seconds) {

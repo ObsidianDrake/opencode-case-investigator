@@ -31,7 +31,7 @@ def cases():
     if site_name not in service.site_keys:
         abort(400, "請選擇有效的執行主機。")
     site = service.site_keys[site_name]
-    selected_model = choose_model(site, request.form.get("model"))
+    selected_model = choose_model(request.form.get("model"))
     return create_case(program, site, request.form.get("folder", ""), body, images, selected_model)
 
 
@@ -50,7 +50,7 @@ def reinvestigate(cid):
     requested = request.form.get("model")
     if not requested or requested == previous:
         abort(400, "請選擇與原案不同的模型。")
-    selected = choose_model(site, requested)
+    selected = choose_model(requested)
     # Only the choice comes from the browser. Re-read the original input and use
     # normal workspace, permission, session and usage setup for the new owner.
     return create_case(source["program"], site, source["folder"], body, images, selected, source)

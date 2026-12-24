@@ -21,16 +21,23 @@ def selected_site():
     return service.site_keys[name]
 
 
+def validate_legacy_model_site():
+    # Older clients still send a site. Validate the name without scoping any model operation.
+    if "site" in request.args:
+        selected_site()
+
+
 @bp.get("/api/models")
 def offered_models():
-    default, options, _ = model_choices(selected_site())
+    validate_legacy_model_site()
+    default, options, _ = model_choices()
     probes = current_app.extensions["model_probes"]
     response = jsonify(model=default, models=[dict(item, **probes.status(item["id"])) for item in options])
     response.cache_control.no_store = True
     return response
 
 
-def validate_options(site, default, items):
+def validate_options(default, items):
     if not isinstance(items, list) or not items:
         abort(400, "請至少提供一個模型。")
     choices = {}
@@ -44,8 +51,8 @@ def validate_options(site, default, items):
         choices[name] = description.strip()
     if default not in choices:
         abort(400, "請從提供的模型中指定預設模型。")
-    if not choices.keys() <= model_catalog(site).keys():
-        abort(400, "模型清單已異動，請重新讀取此主機的可用模型。")
+    if not choices.keys() <= model_catalog().keys():
+        abort(400, "模型清單已異動，請重新讀取可用模型。")
     return [{"id": key, "description": value} for key, value in choices.items()]
 
 
@@ -53,28 +60,28 @@ def validate_options(site, default, items):
 def model_settings():
     if not g.user["admin"]:
         abort(403)
-    site = selected_site()
+    validate_legacy_model_site()
     if request.method == "PUT":
         fields = request.get_json()
         name = fields.get("model") if isinstance(fields, dict) else None
         if not isinstance(name, str) or len(name) > 512 or not MODEL_PATTERN.fullmatch(name.strip()):
             abort(400, "請填寫完整模型名稱，格式為 providerID/modelID。")
         name = name.strip()
-        options = validate_options(site, name, fields["models"]) if "models" in fields else None
+        options = validate_options(name, fields["models"]) if "models" in fields else None
         with db() as conn:
             if options is None:
                 # Older admin clients may change the default, never clear an allowlist.
                 conn.execute("BEGIN IMMEDIATE")
-                _, saved, configured = model_choices(site)
+                _, saved, configured = model_choices()
                 if configured:
                     if name not in {item["id"] for item in saved}:
                         abort(400, "請從提供的模型中指定預設模型。")
                     options = saved
-            conn.execute("INSERT OR REPLACE INTO site_models(site,model,options) VALUES(?,?,?)",
-                         (site, name, json.dumps(options) if options else None))
+            conn.execute("INSERT OR REPLACE INTO model_settings(singleton,model,options) VALUES(1,?,?)",
+                         (name, json.dumps(options) if options else None))
         current_app.extensions["model_probes"].settings_changed()
-        logger.info("Investigation model updated user_id=%s site=%s model=%s", g.user["id"], site, name)
-    return jsonify(model=current_model(site))
+        logger.info("Shared investigation model updated user_id=%s model=%s", g.user["id"], name)
+    return jsonify(model=current_model())
 
 
 @bp.route("/api/admin/investigation-agent")
@@ -100,12 +107,13 @@ def investigation_agent():
 def available_models():
     if not g.user["admin"]:
         abort(403)
-    models = model_catalog(selected_site())
+    validate_legacy_model_site()
+    models = model_catalog()
     return jsonify([{"id": name, "image_input": models[name]} for name in sorted(models)])
 
 
-def model_catalog(site):
-    catalog = runtime().opencode("OpenCode list models", "/config/providers", timeout=10, site=site)
+def model_catalog():
+    catalog = runtime().opencode("OpenCode list models", "/config/providers", timeout=10)
     providers = catalog.get("providers") if isinstance(catalog, dict) else None
     if not isinstance(providers, list):
         logger.error("OpenCode list models failed: expected providers array")

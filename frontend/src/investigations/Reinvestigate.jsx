@@ -9,7 +9,7 @@ export default function Reinvestigate({ item, busy, close, createCase }) {
   const [source, setSource] = useState(null);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState(null);
-  const [choices, reload] = useModelChoices(source?.site, true);
+  const [choices, reload] = useModelChoices(Boolean(source));
   const alternatives = choices?.models?.filter(option => option.id !== source?.model);
   const valid = alternatives?.some(option => option.id === selected);
 
@@ -76,7 +76,7 @@ export default function Reinvestigate({ item, busy, close, createCase }) {
         </section>
         {!source.model && <p>找不到原案的模型紀錄，選擇前請先確認要使用的模型。</p>}
         {alternatives?.length === 0
-          ? <p role="status">此主機目前沒有其他可用模型，請聯絡管理員開放更多模型。</p>
+          ? <p role="status">目前沒有其他可用模型，請聯絡管理員開放更多模型。</p>
           : <ModelPicker legend="新案件的模型" disabled={busy} selected={selected}
               data={choices && { ...choices, models: alternatives, initialChoice: '' }}
               retry={reload} onSelect={id => { setSelected(id); setError(''); }} />}

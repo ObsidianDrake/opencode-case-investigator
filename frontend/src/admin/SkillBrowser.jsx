@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import Markdown from '../shared/Markdown';
-import HostTabs, { HostRefresh } from './HostTabs';
+import HostTabs, { RefreshButton } from './HostTabs';
 
 export default function SkillBrowser({ sites, api }) {
   return <HostTabs sites={sites}>{site => <HostSkills site={site} api={api} />}</HostTabs>;
@@ -31,7 +31,7 @@ function HostSkills({ site, api }) {
 
   const active = skills?.find(item => item.name === selected);
   return <>
-    <HostRefresh site={site} loading={loading} onClick={() => setRevision(n => n + 1)} />
+    <RefreshButton label={site} loading={loading} onClick={() => setRevision(n => n + 1)} />
     <div className="skill-layout">
       <section className="skill-card">
         <div className="skill-list-heading"><h2>已載入的 Skills</h2>

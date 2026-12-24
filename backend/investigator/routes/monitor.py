@@ -59,19 +59,19 @@ def live():
     """One process owns the turn registry. Never fetch a session or its text here."""
     if not g.user["admin"]:
         abort(403)
-    models = {key: current_model(key) for key in runtime().sites}
-    sites = [dict(name=site_name(key), model=model) for key, model in models.items()]
+    default = current_model()
+    sites = [dict(name=site_name(key), model=default) for key in runtime().sites]
     active = []
     for cid, started, dispatch in turns().snapshot():
         row = db().execute("SELECT sid, site, program, author, selected_model FROM cases WHERE id=?", (cid,)).fetchone()
         if not row:
             continue
-        model = row["selected_model"] or models.get(row["site"], "")
+        model = row["selected_model"] or default
         rate = None
         login = row["author"]
         if dispatch:
             prompt, sent = dispatch
-            # Use this dispatch, even if an admin changed the site's model
+            # Use this dispatch, even if an admin changed the shared default
             # mid-turn. Do not attribute another dispatch's output to it.
             run = db().execute("""
                 SELECT q.login, COALESCE(s.model,p.model,'') AS model,

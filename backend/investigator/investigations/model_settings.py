@@ -6,14 +6,14 @@ from ..database import db
 from ..runtime import runtime
 
 
-def current_model(site):
-    row = db().execute("SELECT model FROM site_models WHERE site=?", (site,)).fetchone()
+def current_model():
+    row = db().execute("SELECT model FROM model_settings").fetchone()
     return row["model"] if row else runtime().default_model
 
 
-def model_choices(site):
+def model_choices():
     """Read the default and its allowlist in the same SQLite snapshot."""
-    row = db().execute("SELECT model, options FROM site_models WHERE site=?", (site,)).fetchone()
+    row = db().execute("SELECT model, options FROM model_settings").fetchone()
     default = row["model"] if row else runtime().default_model
     if row and row["options"]:
         return default, json.loads(row["options"]), True
@@ -21,11 +21,11 @@ def model_choices(site):
     return default, [{"id": default, "description": ""}] if default else [], False
 
 
-def choose_model(site, requested):
-    default, options, configured = model_choices(site)
+def choose_model(requested):
+    default, options, configured = model_choices()
     if requested is None:
-        # Legacy clients and sessions used the site's current model on each turn.
+        # Legacy clients without a saved list use the current default on each turn.
         return default if configured else None
     if not any(item["id"] == requested for item in options):
-        abort(400, "此主機已不提供所選模型，請重新選擇。")
+        abort(400, "所選模型已停用，請重新選擇。")
     return requested
