@@ -102,6 +102,8 @@ def init_database(app, config):
                 db.execute("ALTER TABLE usage_steps ADD COLUMN model TEXT")
             if "output_tokens" not in step_columns:
                 db.execute("ALTER TABLE usage_steps ADD COLUMN output_tokens INTEGER")
+            if "options" not in {c[1] for c in db.execute("PRAGMA table_info(site_models)")}:
+                db.execute("ALTER TABLE site_models ADD COLUMN options TEXT")
             config.configure_sites(local_key)
             previous_model = db.execute("SELECT value FROM service_settings WHERE name='investigation_model'").fetchone()
             if previous_model:
@@ -119,7 +121,7 @@ def init_database(app, config):
                 db.execute("ALTER TABLE programs ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'")
             if "native_gitea" not in existing:
                 db.execute("ALTER TABLE cases ADD COLUMN native_gitea INTEGER NOT NULL DEFAULT 0")
-            for column in ("custom_title", "custom_subtitle", "skills", "gitea_repo", "query_dirs", "source_branch", "source_entry"):
+            for column in ("custom_title", "custom_subtitle", "skills", "gitea_repo", "query_dirs", "source_branch", "source_entry", "selected_model"):
                 if column not in existing:
                     db.execute(f"ALTER TABLE cases ADD COLUMN {column} TEXT")
     app.teardown_appcontext(close)

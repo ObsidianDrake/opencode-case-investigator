@@ -1,10 +1,11 @@
+import json
 import logging
 
-from flask import Blueprint, abort, g, jsonify, request
+from flask import Blueprint, abort, current_app, g, jsonify, request
 from werkzeug.exceptions import BadGateway, ServiceUnavailable
 
 from ..database import db
-from ..investigations.model_settings import current_model
+from ..investigations.model_settings import current_model, model_choices
 from ..investigations.policy import skill_catalog
 from ..runtime import MODEL_PATTERN, runtime
 
@@ -20,6 +21,34 @@ def selected_site():
     return service.site_keys[name]
 
 
+@bp.get("/api/models")
+def offered_models():
+    default, options, _ = model_choices(selected_site())
+    probes = current_app.extensions["model_probes"]
+    response = jsonify(model=default, models=[dict(item, **probes.status(item["id"])) for item in options])
+    response.cache_control.no_store = True
+    return response
+
+
+def validate_options(site, default, items):
+    if not isinstance(items, list) or not items:
+        abort(400, "請至少提供一個模型。")
+    choices = {}
+    for item in items:
+        name = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(name, str) or name in choices:
+            abort(400, "模型名稱無效或重複。")
+        description = item.get("description", "")
+        if not isinstance(description, str) or len(description) > 200:
+            abort(400, "功能強度說明請使用 200 字以內的文字。")
+        choices[name] = description.strip()
+    if default not in choices:
+        abort(400, "請從提供的模型中指定預設模型。")
+    if not choices.keys() <= model_catalog(site).keys():
+        abort(400, "模型清單已異動，請重新讀取此主機的可用模型。")
+    return [{"id": key, "description": value} for key, value in choices.items()]
+
+
 @bp.route("/api/admin/model", methods=["GET", "PUT"])
 def model_settings():
     if not g.user["admin"]:
@@ -30,10 +59,21 @@ def model_settings():
         name = fields.get("model") if isinstance(fields, dict) else None
         if not isinstance(name, str) or len(name) > 512 or not MODEL_PATTERN.fullmatch(name.strip()):
             abort(400, "請填寫完整模型名稱，格式為 providerID/modelID。")
-        with db():
-            db().execute("INSERT OR REPLACE INTO site_models(site,model) VALUES(?,?)",
-                         (site, name.strip()))
-        logger.info("Investigation model updated user_id=%s site=%s model=%s", g.user["id"], site, name.strip())
+        name = name.strip()
+        options = validate_options(site, name, fields["models"]) if "models" in fields else None
+        with db() as conn:
+            if options is None:
+                # Older admin clients may change the default, never clear an allowlist.
+                conn.execute("BEGIN IMMEDIATE")
+                _, saved, configured = model_choices(site)
+                if configured:
+                    if name not in {item["id"] for item in saved}:
+                        abort(400, "請從提供的模型中指定預設模型。")
+                    options = saved
+            conn.execute("INSERT OR REPLACE INTO site_models(site,model,options) VALUES(?,?,?)",
+                         (site, name, json.dumps(options) if options else None))
+        current_app.extensions["model_probes"].settings_changed()
+        logger.info("Investigation model updated user_id=%s site=%s model=%s", g.user["id"], site, name)
     return jsonify(model=current_model(site))
 
 
@@ -60,7 +100,12 @@ def investigation_agent():
 def available_models():
     if not g.user["admin"]:
         abort(403)
-    catalog = runtime().opencode("OpenCode list models", "/config/providers", timeout=10, site=selected_site())
+    models = model_catalog(selected_site())
+    return jsonify([{"id": name, "image_input": models[name]} for name in sorted(models)])
+
+
+def model_catalog(site):
+    catalog = runtime().opencode("OpenCode list models", "/config/providers", timeout=10, site=site)
     providers = catalog.get("providers") if isinstance(catalog, dict) else None
     if not isinstance(providers, list):
         logger.error("OpenCode list models failed: expected providers array")
@@ -79,7 +124,7 @@ def available_models():
             capabilities = details.get("capabilities") if isinstance(details, dict) else None
             inputs = capabilities.get("input") if isinstance(capabilities, dict) else None
             models[name] = isinstance(inputs, dict) and inputs.get("image") is True
-    return jsonify([{"id": name, "image_input": models[name]} for name in sorted(models)])
+    return models
 
 
 @bp.route("/api/admin/skills")

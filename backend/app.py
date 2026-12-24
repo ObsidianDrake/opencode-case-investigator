@@ -7,6 +7,7 @@ from investigator.database import init_database
 from investigator.routes import admin, auth, cases, monitor, programs, turns
 from investigator.runtime import Runtime
 from investigator.settings import load_settings
+from investigator.investigations.model_probes import ModelProbes
 from investigator.investigations.turn_registry import TurnRegistry
 
 
@@ -15,6 +16,7 @@ def create_app(cfg=None):
     app = Flask(__name__, static_folder=None)
     app.extensions["investigator"] = config
     app.extensions["turns"] = TurnRegistry()
+    app.extensions["model_probes"] = ModelProbes(config.env.get("MODEL_PROBES", {}))
     app.session_interface = auth.CaseSessionInterface()
     app.config.update(
         MAX_CONTENT_LENGTH=6 * 1024 * 1024,

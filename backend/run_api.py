@@ -64,8 +64,10 @@ if __name__ == "__main__":
         if isinstance(api, dict):
             register_route(api, prefix, host, port)
         server.print_listen("Serving on http://{}:{}")
+        app.extensions["model_probes"].start(app)
         server.run()
     except (ValueError, OSError, http.client.HTTPException) as error:
         parser.exit(2, "Startup error: %s\n" % error)
     finally:
+        app.extensions["model_probes"].stop()
         server.close()

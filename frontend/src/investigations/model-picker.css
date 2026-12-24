@@ -1,0 +1,27 @@
+.model-picker { border:0; padding:0; margin:0 0 16px; min-width:0; }
+.model-picker legend { padding:0; font-weight:650; }
+.model-picker p { margin:6px 0 0; font-size:12px; color:var(--muted); }
+.model-picker [role=alert] { color:var(--brick); font-size:14px; }
+.model-cards { margin-top:6px; display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); }
+.model-card { display:flex; flex-direction:column; gap:6px; padding:12px 14px; border-radius:10px;
+  border:1px solid var(--line); background:var(--sheet); cursor:pointer; min-width:0; }
+.model-card:hover { border-color:var(--brick); }
+.model-card[data-checked=true] { border-color:var(--brick); box-shadow:inset 0 0 0 1px var(--brick); }
+.model-heading { display:flex; align-items:center; gap:8px; }
+#report .model-heading input { flex:none; width:16px; height:16px; padding:0; margin:0; accent-color:var(--brick); }
+.model-heading strong { font:650 14px/1.45 var(--mono); overflow-wrap:anywhere; }
+.model-heading strong span { color:var(--muted); font-weight:400; }
+.model-default { flex:none; font-size:12px; color:var(--brick); margin-left:auto; }
+.model-description { color:var(--muted); overflow-wrap:anywhere; white-space:pre-wrap; }
+.model-metrics { margin-top:auto; display:flex; align-items:center; justify-content:space-between; gap:6px;
+  padding-top:8px; border-top:1px solid var(--line); flex-wrap:wrap; font-size:13px; }
+.model-metrics b { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.model-level { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; }
+.model-level[data-level="1"] { --load:#269474; }
+.model-level[data-level="2"] { --load:#428adb; }
+.model-level[data-level="3"] { --load:#cf9517; }
+.model-level[data-level="4"] { --load:#dc661e; }
+.model-level[data-level="5"] { --load:#d14352; }
+.model-bars { display:flex; gap:2px; }
+.model-bars i { background:var(--line); width:4px; height:12px; border-radius:1px; }
+.model-bars i[data-filled=true] { background:var(--load); }

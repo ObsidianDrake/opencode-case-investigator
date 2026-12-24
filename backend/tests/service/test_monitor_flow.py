@@ -54,8 +54,9 @@ class MonitorFlowTests(ServiceFixture):
         self.assertEqual(idle["active"], [])
         self.assertEqual(idle["sites"], [dict(name="main-lab", model=model), dict(name="Remote", model=model)])
         self.user()
-        result = self.api("POST", "cases", data=dict(
-            text="private question", site="main-lab", program="demo", folder=str(self.run), model="ignored/value"))
+        form = dict(text="private question", site="main-lab", program="demo", folder=str(self.run))
+        self.assertEqual(self.api("POST", "cases", data=dict(form, model="ignored/value")).status_code, 400)
+        result = self.api("POST", "cases", data=dict(form, model=model))
         self.assertEqual(result.status_code, 201, result.data)
         case_path = "cases/%d" % result.json["id"]
         self.user(2, True)

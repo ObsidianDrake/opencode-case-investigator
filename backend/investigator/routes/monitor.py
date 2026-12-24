@@ -63,10 +63,10 @@ def live():
     sites = [dict(name=site_name(key), model=model) for key, model in models.items()]
     active = []
     for cid, started, dispatch in turns().snapshot():
-        row = db().execute("SELECT sid, site, program, author FROM cases WHERE id=?", (cid,)).fetchone()
+        row = db().execute("SELECT sid, site, program, author, selected_model FROM cases WHERE id=?", (cid,)).fetchone()
         if not row:
             continue
-        model = models.get(row["site"], "")
+        model = row["selected_model"] or models.get(row["site"], "")
         rate = None
         login = row["author"]
         if dispatch:

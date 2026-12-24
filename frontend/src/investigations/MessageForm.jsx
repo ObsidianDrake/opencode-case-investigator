@@ -1,6 +1,7 @@
 import ImageGallery from '../shared/ImageGallery';
 import { createContext, useContext, useMemo, useRef, useState } from 'react';
 
+import ModelPicker, { useModelChoices } from './ModelPicker';
 import IntakePicker from './IntakePicker';
 import SquishSwitch from './squish-switch/SquishSwitch';
 import JellyRadio from './jelly-radio/JellyRadio';
@@ -31,7 +32,7 @@ export function EnterPreferenceProvider({ userId, children }) {
   return <EnterPreference.Provider value={[enabled, change]}>{children}</EnterPreference.Provider>;
 }
 
-export default function MessageForm({ draftKey, programs, sites = [], busy, onSend, onError, draftRef, beam, hidden }) {
+export default function MessageForm({ draftKey, programs, sites = [], busy, onSend, onError, draftRef, beam, hidden, active = true }) {
   const intake = programs !== undefined;
   const [enterToSend, changeEnterPreference] = useContext(EnterPreference);
   const programNames = useMemo(
@@ -49,6 +50,9 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
   }
   const [program, setProgram] = useState(initial.program || '');
   const [site, setSite] = useState(initial.site || '');
+  const [model, setModel] = useState(initial.model || '');
+  const host = sites.length === 1 ? sites[0] : site;
+  const [choices, reloadModels] = useModelChoices(host, intake && active);
   const [invalidField, setInvalidField] = useState('');
   const [attachments, setAttachments] = useState([]);
   const files = useMemo(() => attachments.map(item => item.file), [attachments]);
@@ -101,6 +105,10 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
       form.querySelector('.intake-host [role="radio"][tabindex="0"]').focus();
       return;
     }
+    if (intake && (!choices || choices.error)) {
+      onError(choices?.error || '請稍候，正在讀取模型。');
+      return;
+    }
     if (intake && !attachments.length && !textarea.current.value.trim()) {
       onError('請描述遇到的狀況，或附上圖片。');
       textarea.current.focus();
@@ -115,9 +123,10 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
       if (intake) form.elements.folder.value = '';
       setProgram('');
       setSite('');
+      setModel('');
       setInvalidField('');
       setAttachments([]);
-    }
+    } else if (intake) reloadModels();
   }
 
   const editor = <>
@@ -176,7 +185,10 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
         <JellyRadio items={sites} value={site} ariaLabel="程式執行位置" required disabled={busy}
           chipColor="var(--sheet)" activeColor="var(--brick)" textColor="var(--ink)" activeTextColor="var(--on-action)"
           invalid={invalidField === 'site'} describedBy={invalidField === 'site' ? 'intake-site-error' : undefined}
-          onChange={name => { saveField('site', name); setSite(name); setInvalidField(''); }} />
+          onChange={name => {
+            if (name !== site) { saveField('model', ''); setModel(''); }
+            saveField('site', name); setSite(name); setInvalidField('');
+          }} />
         {invalidField === 'site' && <p id="intake-site-error" role="alert">請選擇程式執行位置。</p>}
       </fieldset>}
       <label>程式執行路徑 <small>必填</small>
@@ -188,6 +200,8 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
             placeholder="/work/project/run_03" title="執行目錄絕對路徑（需可讀取與進入）" spellCheck={false} required />
         </span>
       </label>
+      {host && <ModelPicker data={choices} selected={model} retry={reloadModels} disabled={busy}
+        onSelect={id => { saveField('model', id); setModel(id); }} />}
       <label htmlFor="description">遇到什麼狀況 <small>文字或圖片擇一</small></label>
     </>}
     <div className="prompt-box">

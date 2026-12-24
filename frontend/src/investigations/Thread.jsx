@@ -199,7 +199,7 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
       {heroOpen ? <Hero label="案件對話" title={caseTitle(thread)}>
         {caseSubtitle(thread) && <p id="subtitle">{caseSubtitle(thread)}</p>}
         <p id="meta">建立者：{thread.author || '未記錄'} · 本案總用量：{usage?.total == null ? '尚無用量紀錄' :
-          usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
+          usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.model && thread.model + ' · '}{thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
       </Hero> : <h1 className="compact-title" title={caseSubtitle(thread) || caseTitle(thread)}>{caseSubtitle(thread) || caseTitle(thread)}</h1>}
       <CaseFeedback compact={!heroOpen} value={pendingFeedback === undefined ? feedback : pendingFeedback}
         saving={pendingFeedback !== undefined} busy={busy} onSave={canRate ? saveFeedback : undefined} />

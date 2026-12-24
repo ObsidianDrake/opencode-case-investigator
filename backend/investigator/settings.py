@@ -80,6 +80,7 @@ def load_settings(path=None):
             raise ValueError("Invalid server.traefik-api.token")
         settings["ROUTE_API"] = {"url": api["url"].strip(), "token": token}
     settings["SSH_SITES"] = data.get("opencode", {}).get("ssh_sites", {})
+    settings["MODEL_PROBES"] = data.get("opencode", {}).get("model_probes", {})
     policy = data.get("access_policy")
     if not isinstance(policy, dict):
         raise ValueError("access_policy requires a mapping")

@@ -69,10 +69,44 @@ make run
 - **服務監聽埠** `server.port` 必填，請指定 1 到 65535 的整數。使用舊版環境變數啟動時須設定 `PORT`。若指定埠已被占用，服務會停止啟動。經 Traefik 登入時，Gitea 回呼網址由公開入口與子路徑決定。
 - **程式執行位置**須可讀取、可進入。測試與附件使用執行站點設定的共享工作區。開啟可追問的案件時，系統會在原站點檢查執行目錄。若目錄遺失、權限不足或站點無法連線，追問區會顯示原因並暫停追問與重試，既有對話仍可閱讀。恢復後可按「重新檢查」。送出時後端會在儲存追問、同步 Git 和呼叫 OpenCode 前再次確認目錄。
 - **內部身分**依部署設定的 `access_policy.account_email_domains` 與 `excluded_account_prefixes` 判定。完整比對 Gitea email 網域，先排除 email 帳號部分以指定字串開頭者，兩者都忽略大小寫。例如網域設為 `example.invalid`、前綴設為 `demo_` 時，`alice@example.invalid` 可登入，`DEMO_alice@example.invalid` 和 `alice@sub.example.invalid` 都會被拒絕。前綴針對 email 的 @ 左側。只有通過內部身分判定後才繼承 Gitea admin。
-- **Session 簽章**保護瀏覽器中本服務的登入 cookie。登入有效期為 12 小時，瀏覽器每次向查案服務發出請求都會續期。首次啟動會在 `server.state_dir` 下的 `cases.sqlite` 自動建立隨機金鑰，後續重啟沿用。此目錄及備份限服務帳號存取。既有部署若要繼續使用原金鑰，可將舊 `SESSION_SECRET` 放入選用欄位 `server.session_secret`。更新前簽發的 cookie 沒有 email 欄位，需重新登入一次；日後更新內部帳號規則並重啟，既有 session 在下次 API 請求也會套用新規則。
+- **Session 簽章**保護瀏覽器中本服務的登入 cookie。登入有效期為 12 小時，一般操作會續期，背景檢查登入狀態與讀取模型快取不會延長登入時間。首次啟動會在 `server.state_dir` 下的 `cases.sqlite` 自動建立隨機金鑰，後續重啟沿用。此目錄及備份限服務帳號存取。既有部署若要繼續使用原金鑰，可將舊 `SESSION_SECRET` 放入選用欄位 `server.session_secret`。更新前簽發的 cookie 沒有 email 欄位，需重新登入一次；日後更新內部帳號規則並重啟，既有 session 在下次 API 請求也會套用新規則。
 - **Gitea repository 搜尋**使用部署設定的 `gitea.token` 個人存取權杖，列出該 token 可讀取的公開與私有 repository。未設定時，使用目前登入管理員的 Gitea OAuth token；更新後既有管理員需重新登入以授權 `read:repository`。Git 抓取及更新原始碼仍使用 `gitea.token` 或服務帳號既有的 Git 認證。
 - **Gitea 登入回呼**為 `server.public_origin` 加 `server.prefix` 加 `/auth/callback`。將完整回呼登錄到 Gitea OAuth 應用程式，並填入 `gitea.client_id`、`gitea.client_secret`。
-- **上游服務**在 `opencode.url` 填專用 OpenCode Server 的基底位址。可用 `opencode.model` 指定每回合的模型，格式為 `providerID/modelID`，僅以第一個斜線分隔。管理員可在「Model & Agent」選取執行主機，再從該站 OpenCode 的 `GET /config/providers` 清單選取模型，設定依主機寫入 SQLite，優先於共用的 YAML 預設值。升級時，原先儲存的全域模型會沿用至當時已設定的各主機。新案、追問與重試會在每次送出前讀取，免重啟。兩處均未設定時交由 OpenCode 選擇。若啟用 Basic Auth，設定 `opencode.password` 與選用的 `opencode.username`。後端與 OpenCode 需能以相同絕對路徑存取 run root，OpenCode 也須能讀取案件子目錄（例如以相同服務帳號執行）。
+- **上游服務**在 `opencode.url` 填專用 OpenCode Server 的基底位址。可用 `opencode.model` 指定共用預設模型，格式為 `providerID/modelID`，只以第一個斜線分隔。若啟用 Basic Auth，設定 `opencode.password` 與選用的 `opencode.username`。後端與 OpenCode 需能以相同絕對路徑存取 run root，OpenCode 也須能讀取案件子目錄（例如以相同服務帳號執行）。
+
+## 查案模型與首次回應時間
+
+管理員在「設定 → Model & Agent」切換執行主機，從該站 OpenCode 的 `/config/providers` 加入要開放的模型。每台主機至少保留一個選項，指定預設模型，可手動填寫每個模型的「功能強度」（最多 200 字）。儲存後立即套用，清單和說明保存在 SQLite。建立案件時，使用者可比較並選擇模型。後端會檢查所選模型是否仍在該站清單內。
+
+- 新案會記住選定的完整模型 ID，首次調查、追問、重試及管理員接手都會沿用。若移除選項，仍需在 OpenCode 保留該模型才能繼續這些案件。
+- 升級時沿用舊有主機設定，未設定的主機使用 `opencode.model`。兩處都沒有模型時交由 OpenCode 選擇。未記錄選擇的舊案依舊在每回合讀取主機預設值。
+- 若要啟用預估時間，在私有 `config.yml` 的 `opencode` 下增加 `model_probes`，每個 provider 對應一個支援串流的 Chat Completions 網址。修改 YAML 後重新啟動服務。以下範例的 `gateway/vendor/fast` 會以 `vendor/fast` 送出。
+
+```yaml
+opencode:
+  # 保留原本的 url、workspace_root 等設定
+  model_probes:
+    gateway:
+      url: "https://gateway.example.invalid/v1/chat/completions"
+      headers:
+        X-User: "{env:USER}"
+```
+
+`headers` 可省略。引用的環境變數須在網站服務啟動前設定，缺少時會顯示設定錯誤。網站後端只對已設定探測網址且開放的模型送出短測試訊息，使用串流模式與 `max_tokens: 256`，不傳送案件內容。探測會耗用模型額度。實際案件仍由 OpenCode 執行。
+
+服務啟動或新模型加入時立即探測，之後每 180 秒更新。相同完整 ID 在多台主機間共用結果，同一模型不重複執行，最多同時探測 8 個模型。即使沒有瀏覽器開啟，後端也會更新。建案頁每 30 秒讀取一次快取，不會觸發探測。快取只保留在服務記憶體中。
+
+預估首次回應時間取近 12 分鐘內最近 3 次有效樣本的中位數，不足 3 次時使用現有樣本。計時從送出測試開始，到第一段非空白的 `delta.content` 為止，忽略心跳及思考內容。這是短訊息的等候估計，實際查案還會受輸入長度、工具執行與推理時間影響。
+
+| 繁忙程度 | 所有模型共用的等待時間 |
+| --- | --- |
+| 1 順暢 | 少於 3 秒 |
+| 2 正常 | 3 秒以上，未滿 10 秒 |
+| 3 繁忙 | 10 秒以上，未滿 30 秒 |
+| 4 非常繁忙 | 30 秒以上，未滿 60 秒 |
+| 5 極度繁忙 | 60 秒以上，或最新一次探測逾時 |
+
+連線上限 5 秒，整次探測上限 180 秒。逾時（含 HTTP 408、504）直接套用第 5 級，秒數顯示「暫無估計」，並在服務日誌寫入 `Model probe timeout` 與模型 ID。其他錯誤、未設定探測或超過 6 分鐘未更新會顯示「尚無資料」。上述情況都不會停用模型。
 
 ## 服務日誌
 
@@ -124,7 +158,7 @@ Gitea 管理員可從查案工作區的「設定」開啟 `<server.prefix>/setti
 
 ### 管理員即時監測
 
-開啟「System Monitor」的 `/setting/monitor`。案件仍由各主機的管理設定或 OpenCode 預設模型執行。查案者無須選模型。
+開啟「System Monitor」的 `/setting/monitor`。進行中的案件優先顯示本次請求的模型，待機時顯示各主機的預設模型。
 
 - 「即時流向」每 4 秒讀取本機 Waitress 程序的查案登錄表和 SQLite，不會因監看而向 OpenCode 查詢對話。切到背景或按「暫停更新」會停止輪詢，查案會繼續。此設計適用於單一 Waitress 程序，無法彙整多個網站程序各自的執行中案件。
 - 點主機篩選，點案件進入對話，點模型列出工作階段。多台主機使用同一個完整模型 ID 時合併顯示。沒有進行中案件時進入待機，靜態連線顯示各主機的設定。只有篩選範圍內沒有案件時會標示「篩選後 0 件」。

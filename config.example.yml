@@ -32,6 +32,11 @@ opencode:
   workspace_root: "/shared/local/case-investigator"
   url: "http://127.0.0.1:4096"   # OpenCode Server
   # model: "provider/model-id"     # 選填；model ID 本身可含斜線
+  # model_probes:                 # 選填，依 provider ID 設定首次回應探測
+  #   provider:
+  #     url: "https://gateway.example.invalid/v1/chat/completions"
+  #     headers:
+  #       X-User: "{env:USER}"   # 由網站服務帳號的環境變數帶入
   # username: "opencode"          # 啟用 Basic Auth 時填入
   # password: ""
   # 本機使用上面的 url，在網站主機處理檔案。啟用第二個站點後，報案時須選主機。

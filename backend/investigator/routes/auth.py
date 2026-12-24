@@ -17,7 +17,7 @@ bp = Blueprint("auth", __name__)
 
 class CaseSessionInterface(SecureCookieSessionInterface):
     def should_set_cookie(self, app, session):
-        if request.endpoint == "auth.session_status" and not session.modified:
+        if request.endpoint in ("auth.session_status", "admin.offered_models") and not session.modified:
             return False
         return super().should_set_cookie(app, session)
 

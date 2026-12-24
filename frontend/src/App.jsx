@@ -326,7 +326,7 @@ export default function App() {
             logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />
           <section id="intake" hidden={view !== 'intake'}>
             <IntakeHeading />
-            <MessageForm draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
+            <MessageForm active={view === 'intake'} draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
           </section>
           {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
             onFeedbackChange={feedback => updateCaseListItem(thread.id, { feedback })}

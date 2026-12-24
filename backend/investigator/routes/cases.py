@@ -8,6 +8,7 @@ from flask import Blueprint, abort, g, jsonify, request
 from ..investigations.case_store import can_manage_case, case, content, list_cases, locked_case, save_question
 from ..database import db
 from ..investigations.history import read_history, record_history, session_title, usage_summary
+from ..investigations.model_settings import choose_model
 from ..investigations.policy import CASE_PERMISSION_VERSION, case_permissions
 from ..runtime import runtime
 from ..investigations.turn_registry import turns
@@ -36,6 +37,7 @@ def cases():
     if site_name not in service.site_keys:
         abort(400, "請選擇有效的執行主機。")
     site = service.site_keys[site_name]
+    selected_model = choose_model(site, request.form.get("model"))
     config = service.sites[site]
     g.case_site = site_name
     g.case_stage = "inspect"
@@ -75,11 +77,11 @@ def cases():
             cid = db().execute(
                 """INSERT INTO cases(owner, author, program, folder, summary, revision, sid, evidence,
                                      workspace, session_directory, skills, site, gitea_repo, query_dirs,
-                                     native_gitea, usage_synced, source_branch, source_entry)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)""",
+                                     native_gitea, usage_synced, source_branch, source_entry, selected_model)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)""",
                 (g.user["id"], g.user["login"], program, str(folder), body[:120], revision, sid, evidence,
                  str(workspace), str(folder), mapping["skills"], site, mapping["repo"], json.dumps(program_dirs),
-                 CASE_PERMISSION_VERSION, mapping["branch"], mapping["entry"]),
+                 CASE_PERMISSION_VERSION, mapping["branch"], mapping["entry"], selected_model),
             ).lastrowid
             save_question(cid, program, body, images)
     logger.info("Case created case=%d program=%s", cid, program)
@@ -120,7 +122,7 @@ def detail(cid):
     turn_id = active["id"] if active else None
     site_name = runtime().sites.get(row["site"], {}).get("name", row["site"])
     return jsonify(
-        id=cid, sid=row["sid"], author=row["author"], program=row["program"], site=site_name,
+        id=cid, sid=row["sid"], author=row["author"], program=row["program"], site=site_name, model=row["selected_model"],
         folder=row["folder"], revision=row["revision"], session_title=title,
         custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"],
         can_reply=can_manage_case(row), active_turn=turn_id, token_usage=usage_summary(row),
