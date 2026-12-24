@@ -65,7 +65,7 @@ export default function ModelPicker({ data, selected, onSelect, retry, disabled 
             </span>
             <span className="model-description">{description || '尚未提供功能強度說明'}</span>
             <span className="model-metrics">
-              <span>預估首次回應 <b>{estimate(seconds)}</b></span>
+              <span>預估反應時間 <b>{estimate(seconds)}</b></span>
               <span className="model-level" data-level={level || 0}>
                 <span className="model-bars" aria-hidden="true">
                   {[1, 2, 3, 4, 5].map(n => <i key={n} data-filled={n <= level} />)}
