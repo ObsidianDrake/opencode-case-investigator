@@ -163,6 +163,17 @@
 }
 .intake-host [role=alert] { margin:4px 0 0; color:var(--brick); }
 
+@media(min-width:761px) {
+  .intake-execution { display:flex; align-items:flex-start; gap:24px; }
+  .intake-execution .program-input { flex:1; min-width:0; }
+  .intake-execution .program-input label { display:block; }
+  .intake-execution .intake-host { max-width:45%; }
+  .intake-execution .jelly-radio { display:flex; width:fit-content; margin-top:6px; }
+}
+@media(min-width:761px) and (max-height:880px) {
+  .intake-execution .jelly-radio { padding-block:2px; }
+}
+
 .path-field { position:relative; display:flex; align-items:center; margin-top:6px; }
 .path-field svg, .prompt-box .attach svg {
   width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round;

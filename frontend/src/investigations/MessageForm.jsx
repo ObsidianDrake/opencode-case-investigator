@@ -174,21 +174,23 @@ export default function MessageForm({ draftKey, programs, sites = [], busy, onSe
 
   return <form hidden={hidden} id={intake ? 'report' : 'reply'} onSubmit={submit} onKeyDown={intake ? preventImplicitSubmit : undefined}>
     {intake && <>
-      <IntakePicker name="program" label="執行的程式" placeholder="輸入程式名稱搜尋"
-        names={programNames} value={program} disabled={busy}
-        error={invalidField === 'program' && '請從清單選擇已登錄的程式。'}
-        onChange={name => { saveField('program', name); setProgram(name); setInvalidField(''); }} />
-      {sites.length > 1 && <fieldset className="intake-host" disabled={busy}>
-        <legend>程式執行位置 <small>必填</small></legend>
-        <input type="hidden" name="site" value={site} />
-        <JellyRadio items={sites} value={site} ariaLabel="程式執行位置" required disabled={busy}
-          chipColor="var(--sheet)" activeColor="var(--brick)" textColor="var(--ink)" activeTextColor="var(--on-action)"
-          invalid={invalidField === 'site'} describedBy={invalidField === 'site' ? 'intake-site-error' : undefined}
-          onChange={name => {
-            saveField('site', name); setSite(name); setInvalidField('');
-          }} />
-        {invalidField === 'site' && <p id="intake-site-error" role="alert">請選擇程式執行位置。</p>}
-      </fieldset>}
+      <div className="intake-execution">
+        <IntakePicker name="program" label="執行的程式" placeholder="輸入程式名稱搜尋"
+          names={programNames} value={program} disabled={busy}
+          error={invalidField === 'program' && '請從清單選擇已登錄的程式。'}
+          onChange={name => { saveField('program', name); setProgram(name); setInvalidField(''); }} />
+        {sites.length > 1 && <fieldset className="intake-host" disabled={busy}>
+          <legend>程式執行位置 <small>必填</small></legend>
+          <input type="hidden" name="site" value={site} />
+          <JellyRadio items={sites} value={site} ariaLabel="程式執行位置" required disabled={busy}
+            chipColor="var(--sheet)" activeColor="var(--brick)" textColor="var(--ink)" activeTextColor="var(--on-action)"
+            invalid={invalidField === 'site'} describedBy={invalidField === 'site' ? 'intake-site-error' : undefined}
+            onChange={name => {
+              saveField('site', name); setSite(name); setInvalidField('');
+            }} />
+          {invalidField === 'site' && <p id="intake-site-error" role="alert">請選擇程式執行位置。</p>}
+        </fieldset>}
+      </div>
       <label>程式執行路徑 <small>必填</small>
         <span className="path-field">
           <svg aria-hidden="true" viewBox="0 0 24 24">
