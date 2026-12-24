@@ -43,10 +43,33 @@ def case(cid, *, write=False):
     return row
 
 
+def original_question(row):
+    """Read only the opening question. Legacy cases can have one inline image."""
+    first = db().execute("""SELECT id, body, image FROM messages
+                            WHERE cid=? AND author!='@agent' ORDER BY id LIMIT 1""", (row["id"],)).fetchone()
+    if not first:
+        abort(409, "原案沒有可供重新調查的提問。")
+    images = [first["image"]] if first["image"] else [
+        item["image"] for item in db().execute(
+            "SELECT image FROM message_images WHERE message_id=? ORDER BY position", (first["id"],))]
+    if not first["body"] and not images:
+        abort(409, "原案沒有可供重新調查的文字或圖片。")
+    model = row["selected_model"]
+    if not model:
+        # Older sessions could change models between turns. Never guess from today's site default.
+        recorded = db().execute("""
+            SELECT COALESCE(p.model,s.model) AS model FROM usage_prompts p
+            LEFT JOIN usage_steps s ON s.cid=p.cid AND s.prompt_id=p.prompt_id
+            WHERE p.cid=? AND p.question_id=? ORDER BY p.rowid, s.rowid LIMIT 1
+        """, (row["id"], first["id"])).fetchone()
+        model = recorded["model"] if recorded else None
+    return first["body"] or "", images, model
+
+
 def list_cases():
     return [dict(r) for r in db().execute(
         """SELECT c.id, c.sid, c.author, c.program, c.summary, c.session_title, c.custom_title, c.custom_subtitle,
-                  (c.owner=? OR ?) AS can_manage, f.outcome AS feedback
+                  c.selected_model AS model, c.parent_case_id, (c.owner=? OR ?) AS can_manage, f.outcome AS feedback
            FROM cases c LEFT JOIN case_feedback f ON f.cid=c.id ORDER BY c.id DESC""",
         (g.user["id"], g.user["admin"]))]
 

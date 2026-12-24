@@ -3,6 +3,7 @@ import api from './api';
 import Login from './auth/Login';
 import useSessionRefresh from './auth/useSessionRefresh';
 import FeedbackReminder from './investigations/FeedbackReminder';
+import CaseActions, { CaseDialogs } from './investigations/CaseActions';
 import CaseSidebar from './investigations/CaseSidebar';
 import MessageForm, { draftKeyFor, EnterPreferenceProvider } from './investigations/MessageForm';
 import IntakePreloader from './investigations/IntakePreloader';
@@ -33,6 +34,7 @@ export default function App() {
 
   const [user, setUser] = useState(undefined);
   const dismissReminder = useCallback(() => setUser(current => current && { ...current, reminders: [] }), []);
+  const [caseAction, setCaseAction] = useState(null);
   const [cases, setCases] = useState([]);
   const [programs, setPrograms] = useState([]);
   const [casesOpen, setCasesOpen] = useState(() => window.innerWidth > 760);
@@ -73,7 +75,7 @@ export default function App() {
     setLoadingCase(null);
   }
 
-  async function act(work, { errorTitle, operation = 'working' } = {}) {
+  async function act(work, { errorTitle, onFailure, operation = 'working' } = {}) {
     if (locked.current) return false;
     cancelCaseRequest();
     locked.current = true;
@@ -84,7 +86,8 @@ export default function App() {
       return true;
     } catch (error) {
       if (error.status === 401) setUser(null);
-      setStatus(error.message, errorTitle);
+      if (onFailure && error.status !== 401) onFailure(error.message);
+      else setStatus(error.message, errorTitle);
       return false;
     } finally {
       locked.current = false;
@@ -168,6 +171,7 @@ export default function App() {
 
   useEffect(() => {
     const restorePage = () => {
+      setCaseAction(null);
       if (!user || locked.current) { location.reload(); return; }
       const query = new URLSearchParams(location.search);
       const sid = query.get('case');
@@ -223,19 +227,21 @@ export default function App() {
     return accepted;
   }
 
-  function createCase(data) {
+  function createCase(data, sourceId, onFailure) {
     return act(async () => {
-      const created = await api('cases', { method: 'POST', body: data });
+      const path = sourceId ? 'cases/' + sourceId + '/reinvestigate' : 'cases';
+      const created = await api(path, { method: 'POST', body: data });
+      setCaseAction(null);
       setReveal(true);
-      const { id, sid, program, session_title, can_reply } = created;
+      const { id, sid, program, session_title, can_reply, model, parent_case_id } = created;
       caseListVersion.current++;
-      setCases(list => [{ id, sid, program, session_title, feedback: created.feedback, can_manage: can_reply }, ...list]);
+      setCases(list => [{ id, sid, program, session_title, model, parent_case_id, feedback: created.feedback, can_manage: can_reply }, ...list]);
       setCasesOpen(false);
       setCaseUrl(created);
       setThread(created);
       setView('thread');
       void turn(id);
-    }, { operation: 'create-case', errorTitle: '無法建立調查' });
+    }, { operation: 'create-case', errorTitle: '無法建立調查', onFailure });
   }
 
   function deleteCase(id) {
@@ -315,9 +321,11 @@ export default function App() {
       {user.reminders?.length > 0 && <FeedbackReminder reminders={user.reminders} cases={cases}
         saveFeedback={(id, value) => saveFeedback(id, value, true)}
         onDismiss={dismissReminder} />}
+      {caseAction && <CaseDialogs action={caseAction} item={cases.find(c => c.id === caseAction.id)}
+        busy={busy} close={() => setCaseAction(null)} renameCase={renameCase} deleteCase={deleteCase} createCase={createCase} />}
       <CaseSidebar cases={cases} threadId={thread?.id} inThread={view === 'thread'} busy={busy}
         open={casesOpen} onToggle={() => setCasesOpen(!casesOpen)} startInvestigation={startInvestigation}
-        openCase={openCase} loadingCase={loadingCase} renameCase={renameCase} deleteCase={deleteCase} onError={setStatus} />
+        openCase={openCase} loadingCase={loadingCase} onAction={setCaseAction} onError={setStatus} />
       <article>
         <EnterPreferenceProvider key={user.id} userId={user.id}>
           <Header inThread={view === 'thread'} user={user} busy={busy} startInvestigation={startInvestigation}
@@ -329,6 +337,8 @@ export default function App() {
             <MessageForm active={view === 'intake'} draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
           </section>
           {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
+            actions={currentCase?.can_manage ? <CaseActions item={currentCase} onAction={setCaseAction} busy={busy} onError={setStatus} /> : null}
+            related={cases.filter(c => c.id === thread.parent_case_id || c.parent_case_id === thread.id)} openCase={openCase}
             onFeedbackChange={feedback => updateCaseListItem(thread.id, { feedback })}
             pendingFeedback={pendingFeedback[thread.id]} saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
         </EnterPreferenceProvider>

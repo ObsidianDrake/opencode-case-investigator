@@ -72,7 +72,7 @@ function ThinkingText({ text, live, timestamp, children }) {
   </div>;
 }
 
-export default function Thread({ draftKey, outgoing, thread, thinking, turnError, busy, pendingFeedback, saveFeedback, onFeedbackChange, retry, reply, refresh, onError }) {
+export default function Thread({ draftKey, outgoing, thread, actions, related, openCase, thinking, turnError, busy, pendingFeedback, saveFeedback, onFeedbackChange, retry, reply, refresh, onError }) {
   const [heroOpen, setHeroOpen] = useState(true);
   const lastMessage = thread.messages.at(-1);
   const pending = lastMessage?.author !== '@agent';
@@ -196,16 +196,29 @@ export default function Thread({ draftKey, outgoing, thread, thinking, turnError
   const transcript = showLiveReply ? [...messages, { author: '@agent', live: true, reasoning: currentSnapshot?.reasoning }] : messages;
   return <section id="thread">
     <div className="thread-heading">
-      {heroOpen ? <Hero label="案件對話" title={caseTitle(thread)}>
+      {heroOpen ? <Hero label={`案件對話 #${thread.id}`} title={caseTitle(thread)}>
         {caseSubtitle(thread) && <p id="subtitle">{caseSubtitle(thread)}</p>}
         <p id="meta">建立者：{thread.author || '未記錄'} · 本案總用量：{usage?.total == null ? '尚無用量紀錄' :
           usage.total.toLocaleString('zh-TW') + ' tokens' + (usage.partial || usage.pending ? '（已回報）' : '')} · <span title={[thread.folder, thread.revision].filter(Boolean).join(' · ')}>{thread.site} · {thread.model && thread.model + ' · '}{thread.folder}{thread.revision && ' · ' + thread.revision.slice(0, 8)}</span></p>
       </Hero> : <h1 className="compact-title" title={caseSubtitle(thread) || caseTitle(thread)}>{caseSubtitle(thread) || caseTitle(thread)}</h1>}
       <CaseFeedback compact={!heroOpen} value={pendingFeedback === undefined ? feedback : pendingFeedback}
         saving={pendingFeedback !== undefined} busy={busy} onSave={canRate ? saveFeedback : undefined} />
+      {actions}
       <button className="heading-toggle" aria-label={heroOpen ? '收合案件標題' : '展開案件標題'} aria-expanded={heroOpen} onClick={() => { manualHeading.current = true; setHeroOpen(!heroOpen); }}>{heroOpen ? '⌃' : '⌄'}</button>
     </div>
     <div className="conversation">
+    {related.length > 0 && <nav className="related-cases" aria-label="關聯案件">
+      {related.map(item => <a key={item.id} href={busy ? undefined : '?case=' + encodeURIComponent(item.sid)}
+        title={[caseTitle(item), caseSubtitle(item), item.model].filter(Boolean).join(' · ')}
+        onClick={event => {
+          if (busy || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          openCase(item);
+        }}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 15 6-6M7 11l-2 2a4.25 4.25 0 0 0 6 6l2-2M17 13l2-2a4.25 4.25 0 0 0-6-6l-2 2"/></svg>
+        {item.id === thread.parent_case_id ? '原案' : '重新調查'} #{item.id} · {item.model?.split('/').pop() || '未記錄模型'}
+      </a>)}
+    </nav>}
     <div id="messages" ref={log} role="log" aria-label="案件對話紀錄">{transcript.map((m, index) => {
       // A pending assistant row keeps its disclosure state when the saved reply arrives in the same slot.
       if (m.author === '@agent') return <div key={'reply-' + index} className="message agent" role="group" aria-label="助理回覆">

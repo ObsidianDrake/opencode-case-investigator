@@ -5,7 +5,8 @@ from urllib.parse import quote, urlencode
 
 from flask import Blueprint, abort, g, jsonify, request
 
-from ..investigations.case_store import can_manage_case, case, content, list_cases, locked_case, save_question
+from ..investigations.case_store import (can_manage_case, case, content, list_cases, locked_case,
+                                         original_question, save_question)
 from ..database import db
 from ..investigations.history import read_history, record_history, session_title, usage_summary
 from ..investigations.model_settings import choose_model
@@ -26,22 +27,49 @@ def cases():
         return jsonify(list_cases())
     body, images = content(allow_image_only=True)
     program = request.form.get("program", "")
-    mapping = db().execute(
-        """SELECT repo, branch, entry, skills, program_path, program_dirs, ssh_program_dirs
-           FROM programs WHERE name=?""", (program,),
-    ).fetchone()
-    if not mapping:
-        abort(400, "請先選取已登錄的程式。")
-    logger.info("Collecting run evidence program=%s", program)
     site_name = request.form.get("site", service.sites[service.local_key]["name"] if len(service.sites) == 1 else "")
     if site_name not in service.site_keys:
         abort(400, "請選擇有效的執行主機。")
     site = service.site_keys[site_name]
     selected_model = choose_model(site, request.form.get("model"))
+    return create_case(program, site, request.form.get("folder", ""), body, images, selected_model)
+
+
+@bp.route("/api/cases/<int:cid>/reinvestigate", methods=["GET", "POST"])
+def reinvestigate(cid):
+    source = case(cid, write=True)
+    site = source["site"]
+    host = runtime().site_config(site)
+    body, images, previous = original_question(source)
+    if request.method == "GET":
+        response = jsonify(program=source["program"], site=host["name"], folder=source["folder"],
+                           text=body, images=images, model=previous)
+        response.cache_control.no_store = True
+        return response
+
+    requested = request.form.get("model")
+    if not requested or requested == previous:
+        abort(400, "請選擇與原案不同的模型。")
+    selected = choose_model(site, requested)
+    # Only the choice comes from the browser. Re-read the original input and use
+    # normal workspace, permission, session and usage setup for the new owner.
+    return create_case(source["program"], site, source["folder"], body, images, selected, source)
+
+
+def create_case(program, site, raw, body, images, selected_model, source_case=None):
+    service = runtime()
+    mapping = db().execute(
+        """SELECT repo, branch, entry, skills, program_path, program_dirs, ssh_program_dirs
+           FROM programs WHERE name=?""", (program,),
+    ).fetchone()
+    if not mapping:
+        if source_case:
+            abort(409, "原案的程式已不在程式索引中，請聯絡管理員。")
+        abort(400, "請先選取已登錄的程式。")
+    logger.info("Collecting run evidence program=%s", program)
     config = service.sites[site]
-    g.case_site = site_name
+    g.case_site = config["name"]
     g.case_stage = "inspect"
-    raw = request.form.get("folder", "")
     program_path = mapping["program_path"]
     if "target" in config:
         info = ssh_call(config, "inspect", folder=raw, program_path=program_path)
@@ -73,15 +101,21 @@ def cases():
             {"permission": permissions}, site=site,
         )["id"]
         g.case_stage = "save_case"
-        with db():
-            cid = db().execute(
+        with db() as conn:
+            if source_case:
+                conn.execute("BEGIN IMMEDIATE")
+                if not sid or conn.execute("SELECT 1 FROM cases WHERE sid=?", (sid,)).fetchone():
+                    abort(502, "OpenCode 未提供新的工作階段，原案已保留。")
+            cid = conn.execute(
                 """INSERT INTO cases(owner, author, program, folder, summary, revision, sid, evidence,
                                      workspace, session_directory, skills, site, gitea_repo, query_dirs,
-                                     native_gitea, usage_synced, source_branch, source_entry, selected_model)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)""",
+                                     native_gitea, usage_synced, source_branch, source_entry, selected_model,
+                                     parent_case_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,(SELECT id FROM cases WHERE id=?))""",
                 (g.user["id"], g.user["login"], program, str(folder), body[:120], revision, sid, evidence,
                  str(workspace), str(folder), mapping["skills"], site, mapping["repo"], json.dumps(program_dirs),
-                 CASE_PERMISSION_VERSION, mapping["branch"], mapping["entry"], selected_model),
+                 CASE_PERMISSION_VERSION, mapping["branch"], mapping["entry"], selected_model,
+                 source_case["id"] if source_case else None),
             ).lastrowid
             save_question(cid, program, body, images)
     logger.info("Case created case=%d program=%s", cid, program)
@@ -123,7 +157,7 @@ def detail(cid):
     site_name = runtime().sites.get(row["site"], {}).get("name", row["site"])
     return jsonify(
         id=cid, sid=row["sid"], author=row["author"], program=row["program"], site=site_name, model=row["selected_model"],
-        folder=row["folder"], revision=row["revision"], session_title=title,
+        parent_case_id=row["parent_case_id"], folder=row["folder"], revision=row["revision"], session_title=title,
         custom_title=row["custom_title"], custom_subtitle=row["custom_subtitle"],
         can_reply=can_manage_case(row), active_turn=turn_id, token_usage=usage_summary(row),
         messages=messages, can_rate=can_rate, feedback=rating["outcome"] if rating else None,
@@ -193,5 +227,6 @@ def delete_case(cid):
                 abort(502, "OpenCode 未確認刪除 session，案件已保留，請稍後重試。")
         db().execute("DELETE FROM message_images WHERE message_id IN (SELECT id FROM messages WHERE cid=?)", (cid,))
         db().execute("DELETE FROM messages WHERE cid=?", (cid,))
+        db().execute("UPDATE cases SET parent_case_id=NULL WHERE parent_case_id=?", (cid,))
         db().execute("DELETE FROM cases WHERE id=?", (cid,))
     return "", 204

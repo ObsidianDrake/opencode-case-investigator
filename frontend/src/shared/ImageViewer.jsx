@@ -14,10 +14,10 @@ const labels = {
   'Enter Fullscreen': '進入全螢幕', 'Exit Fullscreen': '退出全螢幕'
 };
 
-export default function ImageViewer({ slides, index, close }) {
+export default function ImageViewer({ slides, index, root, close }) {
   const [scale, setScale] = useState(100);
   const multiple = slides.length > 1;
-  return <Lightbox open close={close} slides={slides} index={index} labels={labels}
+  return <Lightbox open portal={{ root: root || document.body }} close={close} slides={slides} index={index} labels={labels}
     className="case-viewer"
     plugins={multiple ? [Zoom, Fullscreen, Counter, Thumbnails] : [Zoom, Fullscreen]}
     carousel={{ finite: true, padding: '12px' }}

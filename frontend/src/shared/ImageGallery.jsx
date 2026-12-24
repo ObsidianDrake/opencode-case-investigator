@@ -32,7 +32,7 @@ export default function ImageGallery({ images, renderItem }) {
   return <>
     {slides.map(({ src, alt }, index) => renderItem(
       <button type="button" className="image-thumbnail" aria-label={'放大預覽' + alt}
-        aria-haspopup="dialog" disabled={!ready} onClick={() => setViewer({ slides, index })}>
+        aria-haspopup="dialog" disabled={!ready} onClick={event => setViewer({ slides, index, root: event.currentTarget.closest('dialog') })}>
         {src === null ? '讀取失敗' : src && <img src={src} alt={alt} />}
       </button>, index
     ))}

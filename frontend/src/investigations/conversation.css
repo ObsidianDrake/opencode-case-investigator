@@ -228,7 +228,10 @@
   .case-row .case-actions { opacity: 1; pointer-events: auto; }
 }
 #cases .case-actions span { color:inherit; font:inherit; }
-#workspace #cases .case-row:has(.case-menu) .case-actions {
+#thread .thread-heading:has(.case-actions) { padding-right:86px; }
+.thread-heading .case-actions { position:absolute; right:44px; top:10px; width:32px; height:32px; border-radius:8px;
+  display:grid; place-items:center; font:20px/1 system-ui; padding:0; color:var(--muted); }
+#workspace .case-actions[aria-expanded=true] {
   z-index:5; opacity:1; color:var(--brick); background:transparent; border-color:transparent;
 }
 .case-actions[aria-expanded=true] span { transform:rotate(90deg); }
@@ -240,15 +243,17 @@
   background:var(--sheet); box-shadow:0 7px 20px rgb(20 28 40 / 15%);
 }
 .case-menu[inert] { pointer-events:none; }
-.case-menu-options { position:absolute; top:29px; right:4px; width:151px; }
+.case-menu-options { position:absolute; top:29px; right:4px; width:198px; }
 .case-menu[data-up=true] .case-menu-options { top:auto; bottom:29px; }
-#cases .case-menu button {
-  display:flex; align-items:center; gap:9px; height:34px; margin:0; padding:0 9px;
+.case-menu .case-menu-label { position:absolute; left:9px; top:-23px; font-size:12px; font-weight:600; color:var(--muted); }
+.case-menu[data-up=true] .case-menu-label { top:auto; bottom:-23px; }
+.case-menu button {
+  display:flex; align-items:center; gap:9px; height:34px; width:100%; margin:0; padding:0 9px; white-space:nowrap;
   font:500 14px/1.3 system-ui,sans-serif; border:0; border-radius:7px; color:var(--ink);
 }
-#cases .case-menu button:last-child { color:#a13239; }
-[data-theme=graphite] #cases .case-menu button:last-child { color:#ffadac; }
-#cases .case-menu button:focus-visible { outline-offset:-2px; }
+.case-menu button:last-child { color:#a13239; }
+[data-theme=graphite] .case-menu button:last-child { color:#ffadac; }
+.case-menu button:focus-visible { outline-offset:-2px; }
 .case-menu svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .rename-dialog { width: min(360px, 92vw); border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); padding: 20px; }
 .rename-dialog h2 { margin-top: 0; }

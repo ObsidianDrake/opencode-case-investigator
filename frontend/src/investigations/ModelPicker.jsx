@@ -43,12 +43,12 @@ function estimate(seconds) {
   return '約 ' + seconds.toFixed(1) + ' 秒';
 }
 
-export default function ModelPicker({ data, selected, onSelect, retry, disabled }) {
+export default function ModelPicker({ data, selected, onSelect, retry, disabled, legend = '查案模型' }) {
   if (data && !data.error && !data.models.length) return null;
   const choice = selected || data?.initialChoice;
   const stale = choice && data?.models && !data.models.some(item => item.id === choice);
   return <fieldset className="model-picker" disabled={disabled}>
-    <legend>查案模型</legend>
+    <legend>{legend}</legend>
     {!data && <p role="status">讀取模型中…</p>}
     {data?.error && <p role="alert">{data.error} <button type="button" onClick={retry}>重新讀取</button></p>}
     {stale && <p role="alert">原本選擇的模型已停用，請重新選擇。</p>}

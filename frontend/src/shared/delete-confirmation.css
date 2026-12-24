@@ -8,7 +8,7 @@
   border-radius:12px; background:color-mix(in srgb, #dc4747 12%, var(--sheet)); color:#b72f37; }
 :is([data-theme=graphite], .settings-page) .delete-icon { color:#ffaaa9; }
 .delete-icon svg { width:21px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-#workspace .case-panel .delete-dialog h2, .settings-page .delete-dialog h2 { margin:13px 0 9px; font:650 20px/1.4 system-ui,sans-serif; color:var(--ink); }
+#workspace .delete-dialog h2, .settings-page .delete-dialog h2 { margin:13px 0 9px; font:650 20px/1.4 system-ui,sans-serif; color:var(--ink); }
 .delete-dialog .delete-name { display:block; overflow-wrap:anywhere; font-size:15px; }
 .delete-dialog .delete-description { margin:7px 0 20px; font-size:14px; line-height:1.6; color:var(--muted); }
 .delete-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
