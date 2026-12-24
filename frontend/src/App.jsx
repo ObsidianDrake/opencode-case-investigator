@@ -332,15 +332,17 @@ export default function App() {
             themePicker={<IntakeThemePicker themes={intakeThemes} value={intakeTheme} onChange={changeIntakeTheme} />}
             openSettings={() => location.assign('setting')}
             logout={() => act(async () => { await api('logout', { method: 'POST' }); location.reload(); })} />
-          <section id="intake" hidden={view !== 'intake'}>
-            <IntakeHeading />
-            <MessageForm active={view === 'intake'} draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
-          </section>
-          {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
-            actions={currentCase?.can_manage ? <CaseActions item={currentCase} onAction={setCaseAction} busy={busy} onError={setStatus} /> : null}
-            related={cases.filter(c => c.id === thread.parent_case_id || c.parent_case_id === thread.id)} openCase={openCase}
-            onFeedbackChange={feedback => updateCaseListItem(thread.id, { feedback })}
-            pendingFeedback={pendingFeedback[thread.id]} saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
+          <div className="workspace-content">
+            <section id="intake" hidden={view !== 'intake'}>
+              <IntakeHeading />
+              <MessageForm active={view === 'intake'} draftKey={draftKeyFor(user.id, 'intake')} sites={user.sites} programs={programs} busy={busy} onSend={createCase} onError={setStatus} />
+            </section>
+            {view === 'thread' && thread && <Thread outgoing={currentCase?.outgoing} draftKey={draftKeyFor(user.id, thread.sid)} key={thread.id} thread={thread} thinking={!!currentCase?.running} turnError={currentCase?.turnError} busy={busy}
+              actions={currentCase?.can_manage ? <CaseActions item={currentCase} onAction={setCaseAction} busy={busy} onError={setStatus} /> : null}
+              related={cases.filter(c => c.id === thread.parent_case_id || c.parent_case_id === thread.id)} openCase={openCase}
+              onFeedbackChange={feedback => updateCaseListItem(thread.id, { feedback })}
+              pendingFeedback={pendingFeedback[thread.id]} saveFeedback={outcome => saveFeedback(thread.id, outcome)} refresh={() => refreshCase(thread.id)} retry={() => turn(thread.id)} reply={data => turn(thread.id, data)} onError={setStatus} />}
+          </div>
         </EnterPreferenceProvider>
       </article>
     </div>}

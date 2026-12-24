@@ -56,7 +56,6 @@ input, select, textarea { display: block; width: 100%; min-width: 0; padding: 10
 :where(#root) nav span { color: var(--muted); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #no-matches { font-size: 14px; color: var(--muted); margin: 0 4px; }
 article { --gutter: clamp(16px, 2.6vw, 40px); min-width: 0; padding: var(--gutter); background: radial-gradient(#9c866326 .7px, transparent .9px) 0 0/5px 5px, var(--paper); }
-article > section { width: min(100%, 1040px); margin: auto; }
 .hero { padding: 10px clamp(18px, 2.5vw, 36px); border-block: 1px solid #b9a787; background: #faf4e4; }
 .section-label { display: flex; align-items: center; gap: 10px; color: var(--brick); font-weight: 700; font-size: 13px; letter-spacing: .12em; }
 .section-label::before { content: ""; width: 26px; height: 5px; border-block: 1px solid; transform: skewX(-25deg); }
@@ -84,7 +83,7 @@ h1 { margin: 6px 0; font: 800 clamp(27px, 3vw, 42px)/1.22 var(--serif); letter-s
 #report, #mapping, #model-form, .agent-settings { margin-top: 18px; padding: clamp(18px, 2.6vw, 32px); }
 form > label { display: block; margin-bottom: 16px; font-weight: 650; }
 small { margin-left: 4px; font-weight: 500; font-size: 12px; color: var(--brick); }
-article:has(> #intake:not([hidden])), #intake, #report, #report .draft {
+#intake, #report, #report .draft {
   display: flex;
   flex-direction: column;
 }
@@ -125,21 +124,18 @@ article:has(> #intake:not([hidden])), #intake, #report, #report .draft {
     height: 100dvh;
   }
   #workspace { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr); }
-  #workspace > article, #workspace > aside { overflow-y: auto; }
+  #workspace > aside { overflow-y: auto; }
   #report textarea { flex-basis: 0; min-height: 3lh; resize: none; }
   #cases { min-height: 0; max-height: none; }
 }
 @media (min-width: 761px) and (max-height: 880px) {
-  article:has(> #intake:not([hidden])), #report { padding-block: 12px; }
-  #report { margin-top: 10px; }
+  #report { padding-block: 12px; margin-top: 10px; }
   #report > label, #report .program-input { margin-bottom: 8px; }
   #report :is(input:not([type=file]), select) { padding-block: 6px; }
 }
 @media (max-width: 760px) {
-  #root:has(#workspace) > header { gap: 6px; padding-inline: 10px; }
   header .account { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .header-action { gap: .25rem; padding-inline: .45rem; }
-  #root:has(#workspace) > header { position: sticky; top: 0; z-index: 1; }
   #workspace { grid-template-columns: minmax(0,1fr); }
   aside { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 14px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
   .case-search-group, aside h2, :where(#root) nav, #no-matches { grid-column: 1/-1; }
