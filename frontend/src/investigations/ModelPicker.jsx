@@ -76,7 +76,6 @@ export default function ModelPicker({ data, selected, onSelect, retry, disabled,
           </label>;
         })}
       </div>
-      <p>繁忙程度依首次出現文字的等待時間分為 5 級，分級越高等候越久。每 3 分鐘更新。</p>
     </>}
   </fieldset>;
 }
